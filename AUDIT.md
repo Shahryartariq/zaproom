@@ -4,7 +4,7 @@ Branch `hardening/2026-12-24`, from `main` at `e411bfe`. Every flow was walked i
 
 **What Zaproom does:** browser video, voice and text chat with no sign-up. **Flows checked:** lobby, creating a room (public or link-only; video, voice or text), the join screen, calls (mic, camera, screen, reactions, chat, people, leave, rejoin), text rooms, the global chat with private messages, one tab at a time, meeting a stranger (wait, match, next, end, no-show), settings, themes, privacy, the admin panel (sign in, overview, visitors, block, delete, live rooms, export, sign out) and the error pages.
 
-**Result:** 39 findings. 35 fixed, 4 deferred. Nothing stopped the project building or running, and there were no stubs, dead buttons or mock data.
+**Result:** 40 findings. 36 fixed, 4 deferred. Nothing stopped the project building or running, and there were no stubs, dead buttons or mock data.
 
 ## Broken and incomplete flows
 
@@ -59,6 +59,7 @@ Branch `hardening/2026-12-24`, from `main` at `e411bfe`. Every flow was walked i
 | F-04 | medium | `src/components/room/PreJoin.tsx` | The join screen opened the camera and microphone twice, which was slow and made the light blink. | Open them once. | fixed |
 | F-35 | low | `src/lib/chat/state.ts` | Saved conversations had no limit. | The newest 50 people, 100 messages each. | fixed |
 | F-27 | medium | `src/app/page.tsx:7` | Pages without their own address in the metadata told search engines they were the home page. | Only the home page says so. | fixed |
+| F-40 | low | `src/components/Tracker.tsx` | When the visit log refused a visit (more than 120 reports a minute from one address), the page never read the answer, so the browser kept the request open. | Always read the answer. | fixed |
 | F-33 | low | `playwright.calls.config.ts` | `pnpm e2e:call` didn't run on Windows, and the tests could silently test another program on the same port. | Its own configuration; reusing a server is opt-in (`PW_REUSE=1`). | fixed |
 
 ## Deferred

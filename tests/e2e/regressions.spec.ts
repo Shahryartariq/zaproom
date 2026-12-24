@@ -143,3 +143,14 @@ test("a phone can open its share sheet for a new room", async ({ page }, info) =
   const shared = await page.evaluate(() => (window as unknown as { __shared: { url: string } }).__shared);
   expect(new URL(shared.url).pathname).toBe(`/r/${ROOM_ID}`);
 });
+
+test("F-40: a page finishes loading when the visit log refuses a visit", async ({ page, request }, info) => {
+  // An address of its own, used up here: the real server has to refuse (a mocked answer doesn't show the bug).
+  const headers = { "x-forwarded-for": info.project.name === "mobile" ? "203.0.113.41" : "203.0.113.40" };
+  await Promise.all(Array.from({ length: 121 }, () => request.post("/api/t", { headers, data: {} })));
+  await page.setExtraHTTPHeaders(headers);
+  const refused = page.waitForResponse((r) => r.url().endsWith("/api/t") && r.status() === 429);
+  await page.goto("/privacy");
+  await refused;
+  await page.waitForLoadState("networkidle", { timeout: 8000 });
+});

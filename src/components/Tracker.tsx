@@ -52,7 +52,11 @@ export function Tracker() {
         scheme: scheme === "dark" || scheme === "light" ? scheme : undefined,
       };
       void send(view, false)
-        ?.then((r) => (r.status === 200 ? (r.json() as Promise<{ viewId?: number }>) : null))
+        ?.then(async (r) => {
+          // Always read the answer: the browser keeps a request open until someone does.
+          const text = await r.text();
+          return r.status === 200 ? (JSON.parse(text) as { viewId?: number }) : null;
+        })
         .then((d) => {
           if (!stopped && d?.viewId) viewId = d.viewId;
         })
