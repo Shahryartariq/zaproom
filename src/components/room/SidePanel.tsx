@@ -2,12 +2,17 @@
 
 import { useChat, useParticipants, useIsSpeaking } from "@livekit/components-react";
 import { Track, type Participant } from "livekit-client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { countMessage } from "@/lib/activity";
+import { SEND_LIMIT, SenderLimit, TOO_FAST } from "@/lib/chat/flood";
 import { isEmojiOnly } from "@/lib/emoji";
 import { Avatar } from "../Avatar";
 import { EmojiPicker, useEmojiInsert } from "../chat/EmojiPicker";
+import { sendsOnKey } from "../chat/sendsOnKey";
+import { useFitHeight } from "../chat/fitHeight";
+import { useStickToBottom } from "../chat/useStickToBottom";
 import { Icon } from "../Icon";
+import { useSettings } from "../settings/useSettings";
 
 export type PanelTab = "chat" | "people";
 type ChatApi = ReturnType<typeof useChat>;
@@ -17,40 +22,64 @@ export function SidePanel({
   onTab,
   onClose,
   chat,
+  draft,
+  onDraft,
 }: {
   tab: PanelTab;
   onTab: (t: PanelTab) => void;
   onClose: () => void;
   chat: ChatApi;
+  draft: string;
+  onDraft: (text: string) => void;
 }) {
   const id = useId();
   const participants = useParticipants();
+  const tabs = useRef<HTMLDivElement>(null);
+  const labels: Record<PanelTab, string> = { chat: "Chat", people: `People (${participants.length})` };
+
+  /** Arrow keys move between tabs, as in any tab list. */
+  function onTabKey(e: React.KeyboardEvent) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next = tab === "chat" ? "people" : "chat";
+    onTab(next);
+    tabs.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+  }
+
   return (
     <aside className="panel-side" aria-label="Chat and people">
-      <div className="tabs" role="tablist">
-        <button role="tab" id={`${id}-chat`} aria-selected={tab === "chat"} aria-controls={`${id}-chat-panel`} onClick={() => onTab("chat")}>
-          Chat
-        </button>
-        <button role="tab" id={`${id}-people`} aria-selected={tab === "people"} aria-controls={`${id}-people-panel`} onClick={() => onTab("people")}>
-          People ({participants.length})
-        </button>
+      <div className="tabs">
+        <div role="tablist" aria-label="Chat and people" ref={tabs} onKeyDown={onTabKey}>
+          {(["chat", "people"] as const).map((t) => (
+            <button
+              key={t}
+              role="tab"
+              id={`${id}-${t}`}
+              data-tab={t}
+              aria-selected={tab === t}
+              aria-controls={`${id}-panel`}
+              tabIndex={tab === t ? 0 : -1}
+              onClick={() => onTab(t)}
+            >
+              {labels[t]}
+            </button>
+          ))}
+        </div>
         <button className="btn ghost close" onClick={onClose} aria-label="Close panel">
           <Icon name="close" />
         </button>
       </div>
-      {tab === "chat" ? (
-        <div role="tabpanel" id={`${id}-chat-panel`} aria-labelledby={`${id}-chat`} className="chat">
-          <Chat chat={chat} />
-        </div>
-      ) : (
-        <div role="tabpanel" id={`${id}-people-panel`} aria-labelledby={`${id}-people`} className="chat">
+      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} className="chat">
+        {tab === "chat" ? (
+          <Chat chat={chat} text={draft} setText={onDraft} />
+        ) : (
           <ul className="people">
             {participants.map((p) => (
               <Person key={p.identity} p={p} />
             ))}
           </ul>
-        </div>
-      )}
+        )}
+      </div>
     </aside>
   );
 }
@@ -72,29 +101,33 @@ function Person({ p }: { p: Participant }) {
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
-function Chat({ chat }: { chat: ChatApi }) {
-  const [text, setText] = useState("");
+const MAX_TEXT = 1000;
+/** Outside the component: closing and opening the panel doesn't start the count again. */
+const sending = new SenderLimit(SEND_LIMIT.max, SEND_LIMIT.windowMs);
+
+function Chat({ chat, text, setText }: { chat: ChatApi; text: string; setText: (text: string) => void }) {
+  const [settings] = useSettings();
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const addEmoji = useEmojiInsert(inputRef, text, setText, 1000);
+  const addEmoji = useEmojiInsert(inputRef, text, setText, MAX_TEXT);
   const { chatMessages, send, isSending } = chat;
 
-  useEffect(() => {
-    const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [chatMessages.length]);
+  const { follow, onScroll } = useStickToBottom(listRef, chatMessages.length);
+  useFitHeight(inputRef, text);
 
   async function submit(e?: React.FormEvent) {
     e?.preventDefault();
     const message = text.trim();
     if (!message) return;
-    if (message.length > 1000) return setError("Keep messages under 1,000 characters.");
+    if (message.length > MAX_TEXT) return setError("Keep messages under 1,000 characters.");
+    if (!sending.allow("me")) return setError(TOO_FAST);
     try {
       await send(message);
       countMessage();
       setText("");
       setError(null);
+      follow();
     } catch {
       setError("Message didn't send. Check your connection and try again.");
     }
@@ -102,7 +135,7 @@ function Chat({ chat }: { chat: ChatApi }) {
 
   return (
     <>
-      <ol className="messages" ref={listRef} aria-live="polite" aria-label="Messages">
+      <ol className="messages" ref={listRef} onScroll={onScroll} aria-live="polite" aria-label="Messages">
         {chatMessages.length === 0 ? (
           <li className="chat-empty">Messages are seen by everyone in the room and disappear when it closes.</li>
         ) : (
@@ -141,14 +174,16 @@ function Chat({ chat }: { chat: ChatApi }) {
           className="input"
           rows={1}
           value={text}
-          maxLength={1000}
+          maxLength={MAX_TEXT}
           placeholder="Write a message"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (error) setError(null);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void submit();
-            }
+            if (!sendsOnKey(e, settings.enterToSend)) return;
+            e.preventDefault();
+            void submit();
           }}
           aria-describedby={error ? "chat-error" : undefined}
         />
