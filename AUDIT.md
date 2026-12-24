@@ -4,13 +4,14 @@ Branch `hardening/2026-12-24`, from `main` at `e411bfe`. Every flow was walked i
 
 **What Zaproom does:** browser video, voice and text chat with no sign-up. **Flows checked:** lobby, creating a room (public or link-only; video, voice or text), the join screen, calls (mic, camera, screen, reactions, chat, people, leave, rejoin), text rooms, the global chat with private messages, one tab at a time, meeting a stranger (wait, match, next, end, no-show), settings, themes, privacy, the admin panel (sign in, overview, visitors, block, delete, live rooms, export, sign out) and the error pages.
 
-**Result:** 40 findings. 36 fixed, 4 deferred. Nothing stopped the project building or running, and there were no stubs, dead buttons or mock data.
+**Result:** 41 findings. 37 fixed, 4 deferred. Nothing stopped the project building or running, and there were no stubs, dead buttons or mock data.
 
 ## Broken and incomplete flows
 
 | Id | Severity | Where | What was wrong | Fix | Status |
 | --- | --- | --- | --- | --- | --- |
 | F-39 | high | `src/components/chat/useChatEngine.ts:62`, `src/lib/chat/early.ts` | A message sent within seconds of joining a chat showed as sent but was lost. LiveKit announces people who send no audio or video a few seconds late, and messages from someone not announced yet were dropped. | Hold those messages (50 at most, 20 s) and deliver them when the sender is announced. The server sets the identity, so it can't be faked. | fixed |
+| F-41 | high | `src/components/lobby/StartRoomForm.tsx`, `src/components/ProfileFields.tsx`, `src/components/useTypedEarly.ts` | Text typed and options picked before the page's scripts arrived stayed on screen but were not known to the form, so on a slow connection "Start room" refused to work or used the wrong options. | Read the fields once when the page becomes ready. | fixed |
 | F-01 | high | `src/components/room/Call.tsx:256` | The "Tap to hear the room" button couldn't be tapped: its container ignores clicks. Someone whose browser blocked sound had no way to turn it on. | The button takes clicks again. | fixed |
 | F-02 | high | `src/components/room/Call.tsx:89` | A blocked, busy or missing microphone ended the call. | Device errors show a notice; only connection errors end the call. | fixed |
 | F-03 | high | `src/lib/media.ts`, `src/components/room/PreJoin.tsx:193` | One bad device on the join screen turned off both, so a computer without a camera joined muted. | Try each device alone when the pair fails, keep what works and say which one failed. A person who said no isn't asked again. | fixed |

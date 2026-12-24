@@ -154,3 +154,28 @@ test("F-40: a page finishes loading when the visit log refuses a visit", async (
   await refused;
   await page.waitForLoadState("networkidle", { timeout: 8000 });
 });
+
+test("F-41: what you type before the page's scripts arrive is kept", async ({ page }) => {
+  await mockApi(page);
+  // A slow connection: the page is on screen, its scripts aren't.
+  let arrive = () => {};
+  const scripts = new Promise<void>((done) => (arrive = done));
+  await page.route("**/_next/static/**/*.js*", async (route) => {
+    await scripts;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  const form = page.locator("form.start-form");
+  await form.getByLabel("Your name").fill("Sherry");
+  await form.locator("label[for$='-sky']").click();
+  await form.getByLabel("Room name").fill("Book club");
+  await form.getByLabel("Topic (optional)").fill("Dune");
+  await form.getByText("Link only", { exact: true }).click();
+  await form.getByText("Text", { exact: true }).click();
+  arrive();
+  const request = page.waitForRequest((r) => r.url().endsWith("/api/rooms") && r.method() === "POST", { timeout: 15_000 });
+  await form.getByRole("button", { name: "Start room" }).click();
+  expect((await request).postDataJSON()).toEqual({ title: "Book club", topic: "Dune", visibility: "private", kind: "text" });
+  const saved = await page.evaluate(() => localStorage.getItem("zaproom:profile"));
+  expect(JSON.parse(saved ?? "null")).toEqual({ name: "Sherry", color: "sky" });
+});

@@ -7,6 +7,7 @@ import { Icon } from "../Icon";
 import { ProfileFields } from "../ProfileFields";
 import { useHydrated } from "../useHydrated";
 import { useProfileDraft } from "../useProfileDraft";
+import { useTypedEarly } from "../useTypedEarly";
 import { postJson } from "@/lib/fetch-json";
 
 export function StartRoomForm({ disabled }: { disabled: boolean }) {
@@ -20,6 +21,8 @@ export function StartRoomForm({ disabled }: { disabled: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const hydrated = useHydrated();
+  const titleRef = useTypedEarly<HTMLInputElement>(title, setTitle);
+  const topicRef = useTypedEarly<HTMLInputElement>(topic, setTopic);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -51,6 +54,7 @@ export function StartRoomForm({ disabled }: { disabled: boolean }) {
         <span>Room name</span>
         <input
           id={`${id}-room`}
+          ref={titleRef}
           className="input"
           value={title}
           onChange={(e) => {
@@ -66,6 +70,7 @@ export function StartRoomForm({ disabled }: { disabled: boolean }) {
         <span>Topic (optional)</span>
         <input
           id={`${id}-topic`}
+          ref={topicRef}
           className="input"
           value={topic}
           onChange={(e) => setTopic(e.target.value)}
@@ -115,10 +120,11 @@ function Segmented<T extends string>(props: {
   onChange: (v: T) => void;
   options: Option<T>[];
 }) {
+  const ref = useTypedEarly<HTMLDivElement>(props.value, (v) => props.onChange(v as T));
   return (
     <fieldset className="choice-group">
       <legend>{props.legend}</legend>
-      <div className="segmented">
+      <div className="segmented" ref={ref}>
         {props.options.map((o) => (
           <span key={o.value} className="seg">
             <input

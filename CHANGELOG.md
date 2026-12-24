@@ -14,6 +14,7 @@
 ### Fixed (production hardening, details in AUDIT.md)
 - Chat: messages sent within seconds of joining are no longer lost. Each conversation keeps its own draft, deleting saved chats sticks, and on a phone, messages behind the chat list count as unread.
 - Calls: a blocked or missing camera or microphone no longer ends the call or turns the other one off, "Tap to hear the room" can be tapped, every shared screen is shown, and a full room on a phone scrolls instead of stacking tiles.
+- Forms keep what you type while the page is still loading, so starting a room works on a slow connection.
 - Join screen: the number of people inside stays current, and the camera opens once.
 - Meet a stranger: the search stops with a reason when the server refuses it. Someone blocked while waiting is no longer matched.
 - Themes follow the device on every page, and names and settings last for the visit when the browser blocks storage.
