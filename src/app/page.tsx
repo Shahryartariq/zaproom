@@ -1,6 +1,12 @@
+import type { Metadata } from "next";
 import { Lobby } from "@/components/lobby/Lobby";
 import { siteUrl } from "@/lib/config";
-import { jsonLd, structuredData } from "@/lib/seo";
+import { HOME_DESCRIPTION, HOME_TITLE, jsonLd, socialCard, structuredData } from "@/lib/seo";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+  ...socialCard("/", HOME_TITLE, HOME_DESCRIPTION),
+};
 
 export default function Home() {
   return (

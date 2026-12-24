@@ -23,8 +23,8 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: HOME_TITLE, template: `%s | ${SITE_NAME}` },
     description,
     applicationName: "Zaproom",
-    alternates: { canonical: "/" },
-    openGraph: { type: "website", siteName: SITE_NAME, title: HOME_TITLE, description, url: "/", locale: "en_US" },
+    // No canonical or og:url here: every page below would inherit it and claim to be the home page.
+    openGraph: { type: "website", siteName: SITE_NAME, title: HOME_TITLE, description, locale: "en_US" },
     twitter: { card: "summary_large_image", title: HOME_TITLE, description },
     robots: { index: true, follow: true },
     ...(verification ? { verification: { google: verification } } : {}),
