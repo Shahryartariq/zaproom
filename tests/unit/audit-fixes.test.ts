@@ -13,9 +13,14 @@ describe("SenderLimit", () => {
   it("filters a flooded message list but keeps normal senders", () => {
     const flood = Array.from({ length: 30 }, (_, i) => ({ timestamp: i * 10, from: { identity: "spammer" } }));
     const normal = [{ timestamp: 50, from: { identity: "friend" } }, { timestamp: 60 }];
-    const kept = limitBySender([...flood, ...normal].sort((a, b) => a.timestamp - b.timestamp));
+    const kept = limitBySender([...flood, ...normal].sort((a, b) => a.timestamp - b.timestamp), "me");
     expect(kept.filter((m) => m.from?.identity === "spammer")).toHaveLength(10);
     expect(kept.filter((m) => m.from?.identity !== "spammer")).toHaveLength(2);
+  });
+  it("never hides your own messages from you", () => {
+    const mine = Array.from({ length: 30 }, (_, i) => ({ timestamp: i * 10, from: { identity: "me" } }));
+    expect(limitBySender(mine, "me")).toHaveLength(30);
+    expect(limitBySender(mine, "someone-else")).toHaveLength(10);
   });
 });
 

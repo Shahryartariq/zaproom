@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EMOJI_GROUPS, RECENT_KEY, insertAt, parseRecent, pushRecent, searchEmoji, type Emoji, type EmojiGroup } from "@/lib/emoji";
+import { readStored, writeStored } from "@/lib/storage";
 import { Icon } from "../Icon";
-import { fitHeight } from "./fitHeight";
 
 /**
  * Wires a textarea to the picker: inserts the emoji at the caret (replacing any
@@ -21,7 +21,6 @@ export function useEmojiInsert(
     const el = ref.current;
     if (caret.current === null || !el) return;
     el.setSelectionRange(caret.current, caret.current);
-    fitHeight(el);
     caret.current = null;
   }, [ref, text]);
 
@@ -89,13 +88,7 @@ export function EmojiPicker({ onPick, disabled }: Props) {
   );
 }
 
-function readRecent(): string[] {
-  try {
-    return parseRecent(localStorage.getItem(RECENT_KEY));
-  } catch {
-    return [];
-  }
-}
+const readRecent = () => parseRecent(readStored(RECENT_KEY));
 
 function EmojiPanel({ id, onPick, onClose }: { id: string; onPick: (emoji: string) => void; onClose: () => void }) {
   const [query, setQuery] = useState("");
@@ -114,11 +107,7 @@ function EmojiPanel({ id, onPick, onClose }: { id: string; onPick: (emoji: strin
 
   function pick(emoji: string) {
     onPick(emoji);
-    try {
-      localStorage.setItem(RECENT_KEY, JSON.stringify(pushRecent(readRecent(), emoji)));
-    } catch {
-      // Private mode or full storage: recents just aren't kept.
-    }
+    writeStored(RECENT_KEY, JSON.stringify(pushRecent(readRecent(), emoji)));
   }
 
   function jump(name: string) {

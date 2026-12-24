@@ -8,6 +8,7 @@ import {
   emptyState,
   forStorage,
   lastIncomingId,
+  sameDms,
   totalUnread,
   type ChatMessage,
   type ChatState,
@@ -127,7 +128,37 @@ describe("chatReducer", () => {
     const saved = forStorage(s);
     expect(saved.convos[GROUP]?.messages).toEqual([]);
     expect(saved.convos[dmKey("u_sara")]?.messages).toHaveLength(100);
-    expect(chatReducer(s, { type: "clear" })).toEqual(emptyState());
+  });
+
+  it("deleting saved chats drops the private ones and leaves the group on screen", () => {
+    let s = emptyState();
+    s = chatReducer(s, { type: "message", key: GROUP, message: msg("m1"), focused: true });
+    s = chatReducer(s, { type: "message", key: dmKey("u_sara"), peer: sara, focused: true, message: msg("m2") });
+    s = chatReducer(s, { type: "open", key: dmKey("u_sara") });
+    const cleared = chatReducer(s, { type: "clear" });
+    expect(Object.keys(cleared.convos)).toEqual([GROUP]);
+    expect(cleared.convos[GROUP]?.messages.map((m) => m.id)).toEqual(["m1"]);
+    expect(cleared.active).toBe(GROUP);
+  });
+
+  it("stores the 50 most recent private chats", () => {
+    let s = emptyState();
+    for (let i = 1; i <= 60; i++) {
+      s = chatReducer(s, { type: "message", key: dmKey(`p${i}`), peer: { ...sara, identity: `p${i}` }, focused: true, message: msg(`m${i}`) });
+    }
+    const kept = Object.keys(forStorage(s).convos).filter((k) => k !== GROUP);
+    expect(kept).toHaveLength(50);
+    expect(kept).toContain(dmKey("p60"));
+    expect(kept).not.toContain(dmKey("p10"));
+  });
+
+  it("knows when there is nothing new to save", () => {
+    let s = chatReducer(emptyState(), { type: "message", key: dmKey("a"), peer: sara, focused: true, message: msg("m1") });
+    const before = s;
+    s = chatReducer(s, { type: "message", key: GROUP, message: msg("m2"), focused: true });
+    expect(sameDms(before, s)).toBe(true);
+    expect(sameDms(before, chatReducer(s, { type: "message", key: dmKey("a"), focused: true, message: msg("m3") }))).toBe(false);
+    expect(sameDms(before, chatReducer(s, { type: "clear" }))).toBe(false);
   });
 });
 

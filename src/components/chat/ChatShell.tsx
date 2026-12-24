@@ -2,7 +2,7 @@
 
 import { useConnectionState } from "@livekit/components-react";
 import { ConnectionState } from "livekit-client";
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { MAX_TEXT } from "@/lib/chat/protocol";
 import { isEmojiOnly } from "@/lib/emoji";
 import { GROUP, dmKey, dmList, isDm, peerOf, type ChatMessage, type Conversation, type Person } from "@/lib/chat/state";
@@ -10,7 +10,9 @@ import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { useSettings } from "../settings/useSettings";
 import { EmojiPicker, useEmojiInsert } from "./EmojiPicker";
-import { fitHeight } from "./fitHeight";
+import { useFitHeight } from "./fitHeight";
+import { sendsOnKey } from "./sendsOnKey";
+import { useStickToBottom } from "./useStickToBottom";
 import type { ChatEngine } from "./useChatEngine";
 
 type Props = {
@@ -33,33 +35,34 @@ function dayLabel(at: number): string {
   return dayFmt.format(d);
 }
 
-function preview(c: Conversation | undefined): string {
-  const last = c?.messages.at(-1);
+function preview(c: Conversation | undefined, blocked: ReadonlySet<string>): string {
+  const last = c?.messages.findLast((m) => !blocked.has(m.from));
   if (!last) return "";
   return `${last.mine ? "You: " : ""}${last.text}`.replace(/\s+/g, " ");
 }
 
 export function ChatShell({ chat, groupName, groupHint, headerExtra }: Props) {
   const id = useId();
-  const { state, online, onlineIds, open } = chat;
+  const { state, online, onlineIds, blocked, open, listOpen, setListOpen } = chat;
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query.trim().toLowerCase());
-  // On phones the list and the conversation take turns filling the screen.
-  const [showList, setShowList] = useState(true);
   const connection = useConnectionState();
 
   const dms = dmList(state);
   const group = state.convos[GROUP];
   const match = (name: string) => !q || name.toLowerCase().includes(q);
   const dmPeers = new Set(dms.map((c) => peerOf(c.key)));
+  const shownDms = dms.filter((c) => match(c.peer?.name ?? ""));
+  const shownOnline = online.filter((p) => match(p.name));
+  const nothing = q !== "" && !match(groupName) && !shownDms.length && !shownOnline.length;
 
   function choose(key: string) {
     open(key);
-    setShowList(false);
+    setListOpen(false);
   }
 
   return (
-    <div className={showList ? "chat-app list-open" : "chat-app convo-open"}>
+    <div className={listOpen ? "chat-app list-open" : "chat-app convo-open"}>
       <aside className="chat-side" aria-label="Conversations">
         <div className="chat-side-head">
           <label className="sr-only" htmlFor={`${id}-search`}>
@@ -87,7 +90,7 @@ export function ChatShell({ chat, groupName, groupHint, headerExtra }: Props) {
                   </span>
                 }
                 title={groupName}
-                subtitle={chat.typingNames(GROUP)[0] ? `${chat.typingNames(GROUP)[0]} is typing…` : preview(group) || groupHint}
+                subtitle={chat.typingNames(GROUP)[0] ? `${chat.typingNames(GROUP)[0]} is typing…` : preview(group, blocked) || groupHint}
                 typing={chat.typingNames(GROUP).length > 0}
                 time={group?.lastAt}
                 unread={group?.unread ?? 0}
@@ -95,33 +98,39 @@ export function ChatShell({ chat, groupName, groupHint, headerExtra }: Props) {
             ) : null}
           </ul>
 
-          {dms.length > 0 ? (
+          {shownDms.length > 0 ? (
             <>
               <h2 className="list-title">Direct messages</h2>
               <ul className="convo-list">
-                {dms
-                  .filter((c) => match(c.peer?.name ?? ""))
-                  .map((c) => {
-                    const peer = c.peer;
-                    const typing = chat.typingNames(c.key).length > 0;
-                    return (
-                      <ConvoItem
-                        key={c.key}
-                        active={state.active === c.key}
-                        onClick={() => choose(c.key)}
-                        avatar={<PersonAvatar person={peer} online={onlineIds.has(peerOf(c.key))} />}
-                        title={peer?.name ?? "Someone"}
-                        subtitle={typing ? "typing…" : preview(c)}
-                        typing={typing}
-                        time={c.lastAt}
-                        unread={c.unread}
-                      />
-                    );
-                  })}
+                {shownDms.map((c) => {
+                  const peer = c.peer;
+                  const typing = chat.typingNames(c.key).length > 0;
+                  return (
+                    <ConvoItem
+                      key={c.key}
+                      active={state.active === c.key}
+                      onClick={() => choose(c.key)}
+                      avatar={<PersonAvatar person={peer} online={onlineIds.has(peerOf(c.key))} />}
+                      title={peer?.name ?? "Someone"}
+                      subtitle={blocked.has(peerOf(c.key)) ? "Blocked" : typing ? "typing…" : preview(c, blocked)}
+                      typing={typing}
+                      time={c.lastAt}
+                      unread={c.unread}
+                    />
+                  );
+                })}
               </ul>
             </>
           ) : null}
 
+          <p className="sr-only" role="status">
+            {nothing ? `Nobody matches ${query.trim()}.` : ""}
+          </p>
+          {nothing ? (
+            <p className="list-empty" aria-hidden="true">
+              Nobody matches “{query.trim()}”.
+            </p>
+          ) : null}
           <h2 className="list-title">
             Online now <span className="count-pill">{online.length}</span>
           </h2>
@@ -129,21 +138,19 @@ export function ChatShell({ chat, groupName, groupHint, headerExtra }: Props) {
             <p className="list-empty">Nobody else is here yet. Share the link and say hi when they arrive.</p>
           ) : (
             <ul className="people-list">
-              {online
-                .filter((p) => match(p.name))
-                .map((p) => (
-                  <li key={p.identity}>
-                    <button
-                      className="person-btn"
-                      onClick={() => choose(dmKey(p.identity))}
-                      aria-label={`Message ${p.name}`}
-                    >
-                      <PersonAvatar person={p} online />
-                      <span className="person-name">{p.name}</span>
-                      {dmPeers.has(p.identity) ? null : <span className="hint">Say hi</span>}
-                    </button>
-                  </li>
-                ))}
+              {shownOnline.map((p) => (
+                <li key={p.identity}>
+                  <button className="person-btn" onClick={() => choose(dmKey(p.identity))} aria-label={`Message ${p.name}`}>
+                    <PersonAvatar person={p} online />
+                    <span className="person-name">{p.name}</span>
+                    {blocked.has(p.identity) ? (
+                      <span className="hint">Blocked</span>
+                    ) : dmPeers.has(p.identity) ? null : (
+                      <span className="hint">Say hi</span>
+                    )}
+                  </button>
+                </li>
+              ))}
             </ul>
           )}
         </nav>
@@ -158,7 +165,7 @@ export function ChatShell({ chat, groupName, groupHint, headerExtra }: Props) {
         chat={chat}
         groupName={groupName}
         groupHint={groupHint}
-        onBack={() => setShowList(true)}
+        onBack={() => setListOpen(true)}
         headerExtra={headerExtra}
       />
     </div>
@@ -224,17 +231,22 @@ function Conversation({
   onBack: () => void;
   headerExtra?: React.ReactNode;
 }) {
-  const { state, online, onlineIds, send, sendTyping, error, setError } = chat;
+  const { state, online, onlineIds, blocked, setBlocked, send, sendTyping, error, setError } = chat;
   const [settings] = useSettings();
-  const [text, setText] = useState("");
   const listRef = useRef<HTMLOListElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const key = state.active;
   const convo = state.convos[key];
-  const messages = useMemo(() => convo?.messages ?? [], [convo]);
+  const messages = useMemo(() => (convo?.messages ?? []).filter((m) => !blocked.has(m.from)), [convo, blocked]);
+  // One draft for each conversation: words meant for one person never end up in the group.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const text = drafts[key] ?? "";
+  const setText = useCallback((next: string) => setDrafts((d) => ({ ...d, [key]: next })), [key]);
   const dm = isDm(key);
   const peer = dm ? (online.find((p) => p.identity === peerOf(key)) ?? convo?.peer) : undefined;
   const peerOnline = dm && onlineIds.has(peerOf(key));
+  const isBlocked = dm && blocked.has(peerOf(key));
+  const closed = dm && (!peerOnline || isBlocked);
   const typing = chat.typingNames(key);
   const insertEmoji = useEmojiInsert(inputRef, text, setText, MAX_TEXT);
   function addEmoji(emoji: string) {
@@ -243,28 +255,27 @@ function Conversation({
     sendTyping();
   }
 
-  // Stay at the bottom as messages arrive, unless the person scrolled up to read.
-  const stick = useRef(true);
-  useEffect(() => {
-    const el = listRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages.length, key, typing.length]);
+  // The list is a new element for each conversation, so it always opens at its newest message.
+  const newest = messages.at(-1)?.id;
+  const { follow, onScroll } = useStickToBottom(listRef, newest, key, typing.length);
+  useFitHeight(inputRef, text);
 
   useEffect(() => {
     inputRef.current?.focus({ preventScroll: true });
-    stick.current = true;
   }, [key]);
 
   async function submit() {
-    const ok = await send(text);
-    if (ok) {
-      setText("");
-      stick.current = true;
-    }
+    const sent = text;
+    if (!(await send(sent))) return;
+    // Only this conversation's draft, and not if more was typed while it was sending.
+    setDrafts((d) => (d[key] === sent ? { ...d, [key]: "" } : d));
+    follow();
   }
 
   const status = dm
-    ? typing.length
+    ? isBlocked
+      ? "blocked"
+      : typing.length
       ? "typing…"
       : peerOnline
         ? "online"
@@ -293,18 +304,22 @@ function Conversation({
           </p>
         </div>
         <span className="spacer" />
+        {dm ? (
+          <button className="btn ghost small" onClick={() => setBlocked(peerOf(key), !isBlocked)}>
+            {isBlocked ? "Unblock" : "Block"}
+          </button>
+        ) : null}
         {headerExtra}
       </header>
 
       <ol
+        key={key}
         className="chat-messages"
         data-dm={dm || undefined}
         ref={listRef}
         aria-label="Messages"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        }}
+        aria-live="polite"
+        onScroll={onScroll}
       >
         {messages.length === 0 ? (
           <li className="chat-empty-state">
@@ -334,7 +349,11 @@ function Conversation({
         ) : null}
       </ol>
 
-      {dm && !peerOnline ? (
+      {isBlocked ? (
+        <p className="chat-note" role="status">
+          You blocked {peer?.name ?? "them"} on this device. Their messages are hidden everywhere in the chat, and they aren&apos;t told.
+        </p>
+      ) : dm && !peerOnline ? (
         <p className="chat-note" role="status">
           {peer?.name ?? "They"} went offline. You can read your chat, but new messages can&apos;t be delivered until they&apos;re back.
         </p>
@@ -352,7 +371,7 @@ function Conversation({
           void submit();
         }}
       >
-        <EmojiPicker onPick={addEmoji} disabled={dm && !peerOnline} />
+        <EmojiPicker onPick={addEmoji} disabled={closed} />
         <label className="sr-only" htmlFor="chat-text">
           Message
         </label>
@@ -363,25 +382,20 @@ function Conversation({
           rows={1}
           value={text}
           maxLength={MAX_TEXT}
-          disabled={dm && !peerOnline}
+          disabled={closed}
           placeholder={dm ? `Message ${peer?.name ?? ""}` : `Message ${groupName}`}
           onChange={(e) => {
             setText(e.target.value);
             if (error) setError(null);
             if (e.target.value) sendTyping();
-            fitHeight(e.target);
           }}
           onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-            const sendNow = settings.enterToSend ? !e.shiftKey : e.ctrlKey || e.metaKey;
-            if (sendNow) {
-              e.preventDefault();
-              void submit();
-              e.currentTarget.style.height = "auto";
-            }
+            if (!sendsOnKey(e, settings.enterToSend)) return;
+            e.preventDefault();
+            void submit();
           }}
         />
-        <button className="btn primary send" type="submit" disabled={!text.trim() || (dm && !peerOnline)} aria-label="Send message">
+        <button className="btn primary send" type="submit" disabled={!text.trim() || closed} aria-label="Send message">
           <Icon name="send" />
         </button>
       </form>

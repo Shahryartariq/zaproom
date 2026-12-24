@@ -8,26 +8,21 @@ import { useProfile } from "../ProfileProvider";
 import type { Connection } from "../room/types";
 import { useHydrated } from "../useHydrated";
 import { useProfileDraft } from "../useProfileDraft";
+import { LOUNGE_CHATS } from "@/lib/chat/saved";
 import { CONNECT_FAILED, postJson } from "@/lib/fetch-json";
+import { readStored, writeStored } from "@/lib/storage";
 import { ChatApp, preloadLive } from "../live";
 
 const DEVICE = "zaproom:device";
-const STORAGE = "zaproom:chat:lounge";
 
 /** A random key that identifies this browser to Zaproom's server, created once. */
 function deviceKey(): string {
-  try {
-    const saved = localStorage.getItem(DEVICE);
-    if (saved && /^[A-Za-z0-9_-]{32,64}$/.test(saved)) return saved;
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    const key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    localStorage.setItem(DEVICE, key);
-    return key;
-  } catch {
-    // Private mode: a new identity each visit.
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
+  const saved = readStored(DEVICE);
+  if (saved && /^[A-Za-z0-9_-]{32,64}$/.test(saved)) return saved;
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  writeStored(DEVICE, key);
+  return key;
 }
 
 type Phase =
@@ -77,7 +72,7 @@ export function LoungeScreen() {
         conn={phase.conn}
         groupName="Global chat"
         groupHint="Say hello to everyone online"
-        storageKey={STORAGE}
+        storageKey={LOUNGE_CHATS}
         announceJoins={false}
         onDisconnected={(reason) => {
           if (attempt.current !== current) return;
