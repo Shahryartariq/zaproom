@@ -15,7 +15,11 @@ type Sql = postgres.Sql;
 let client: Sql | null = null;
 let schema: Promise<void> | null = null;
 
+// Two servers starting on an empty database would both try to create the tables, and
+// "if not exists" doesn't protect against that. The lock makes the second one wait; it's
+// released when the script ends.
 const SCHEMA = /* sql */ `
+select pg_advisory_xact_lock(7236001);
 create table if not exists zr_visitors (
   id uuid primary key,
   first_seen timestamptz not null default now(),
@@ -121,6 +125,19 @@ export async function db(): Promise<Sql | null> {
   );
   await schema;
   return client;
+}
+
+export type DbResult<T> = { state: "ok"; data: T } | { state: "off" } | { state: "down" };
+
+/** Runs a query for the admin panel. "off": no database is set up. "down": it can't be reached right now. */
+export async function withDb<T>(run: (sql: Sql) => Promise<T>): Promise<DbResult<T>> {
+  try {
+    const sql = await db();
+    return sql ? { state: "ok", data: await run(sql) } : { state: "off" };
+  } catch (e) {
+    console.error("[db] query failed", e);
+    return { state: "down" };
+  }
 }
 
 /** For tests: close the connection so the process can exit. */

@@ -69,10 +69,12 @@ export async function overview(sql: Sql, range: RangeKey, includeBots: boolean):
         where p.at >= ${since}
       `,
       sql<{ count: string }[]>`
-        select count(distinct visitor_id) as count from zr_page_views where at >= now() - interval '5 minutes'
+        select count(distinct p.visitor_id) as count from zr_page_views p join zr_visitors v on v.id = p.visitor_id
+        where p.at >= now() - interval '5 minutes' and ${human}
       `,
       sql<{ type: string; count: string }[]>`
-        select type, count(*) as count from zr_events where at >= ${since} group by type
+        select e.type, count(*) as count from zr_events e left join zr_visitors v on v.id = e.visitor_id
+        where e.at >= ${since} and (e.visitor_id is null or ${human}) group by e.type
       `,
       sql<{ day: string; visitors: string; views: string }[]>`
         with d as (

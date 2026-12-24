@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { DatabaseDown } from "@/components/admin/DatabaseDown";
 import { ago } from "@/components/admin/format";
 import { visitorsByIdentity } from "@/lib/admin.server";
 import { liveKitConfig } from "@/lib/config";
-import { db } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { adminRooms, type AdminRoom } from "@/lib/livekit.server";
 
 export const metadata: Metadata = { title: "Live rooms" };
@@ -18,6 +19,7 @@ const ERRORS: Record<string, string> = {
   builtin: "The global chat and the stranger queue can't be closed. Remove people instead.",
   input: "That action wasn't understood.",
   failed: "LiveKit didn't accept that. The room may already be closed.",
+  database: "The visitor log's database can't be reached, so nobody was blocked or removed. Remove still works.",
   norecord: "There's no visitor record for that person, so they can only be removed, not blocked.",
 };
 
@@ -27,8 +29,8 @@ export default async function AdminRooms({ searchParams }: PageProps<"/admin/roo
   let rooms: AdminRoom[] = [];
   let failed = false;
   if (cfg) rooms = await adminRooms(cfg).catch(() => ((failed = true), []));
-  const sql = await db();
-  const visitors = sql ? await visitorsByIdentity(sql, rooms.flatMap((r) => r.people.map((p) => p.identity))).catch(() => new Map<string, string>()) : new Map<string, string>();
+  const found = await withDb((sql) => visitorsByIdentity(sql, rooms.flatMap((r) => r.people.map((p) => p.identity))));
+  const visitors = found.state === "ok" ? found.data : new Map<string, string>();
   const done = typeof params.done === "string" ? DONE[params.done] : undefined;
   const error = typeof params.error === "string" ? ERRORS[params.error] : failed ? "Couldn't reach LiveKit. Reload in a moment." : undefined;
 
@@ -42,6 +44,7 @@ export default async function AdminRooms({ searchParams }: PageProps<"/admin/roo
       </header>
       {done ? <p className="admin-note" role="status">{done}</p> : null}
       {error ? <p className="form-error" role="alert">{error}</p> : null}
+      {found.state === "down" ? <DatabaseDown /> : null}
       <p className="admin-muted">Every open room, including link-only and stranger rooms. Closing a room disconnects everyone in it.</p>
 
       {rooms.length ? (

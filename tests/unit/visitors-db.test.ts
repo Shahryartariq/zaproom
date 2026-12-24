@@ -129,4 +129,25 @@ suite("visitor log in Postgres", () => {
     expect((await sql`select count(*)::int as n from zr_page_views where path = '/chat'`)[0]?.n).toBe(0);
     expect((await sql`select count(*)::int as n from zr_visitors`)[0]?.n).toBe(1);
   });
+
+  it("prunes blocks that ended before the retention period, and keeps the rest", async () => {
+    await sql`delete from zr_blocks`;
+    await sql`insert into zr_blocks (ip, until, reason) values
+      ('192.0.2.10', now() - interval '400 days', 'old'), ('192.0.2.11', now() - interval '1 day', 'recent'), ('192.0.2.12', now() + interval '1 day', 'active')`;
+    await prune(sql, 365);
+    expect((await sql`select reason from zr_blocks order by reason`).map((r) => r.reason)).toEqual(["active", "recent"]);
+  });
+
+  it("leaves bots out of 'on the site now' and the activity counts unless asked", async () => {
+    const bot = requestInfo(new Headers({ "user-agent": "Googlebot/2.1", "x-forwarded-for": "66.249.66.1" }));
+    const before = await overview(sql, "7", false);
+    await recordView(sql, { visitorId: B, sessionId: S2, newSession: true, info: bot, host: null, view: { type: "view", path: "/" } });
+    await recordEvent(sql, B, bot, { type: "room_created", room: "abc-defg-hij" });
+    const hidden = await overview(sql, "7", false);
+    expect(hidden.activeNow).toBe(before.activeNow);
+    expect(hidden.events.room_created ?? 0).toBe(before.events.room_created ?? 0);
+    const shown = await overview(sql, "7", true);
+    expect(shown.activeNow).toBe(before.activeNow + 1);
+    expect(shown.events.room_created).toBe((before.events.room_created ?? 0) + 1);
+  });
 });

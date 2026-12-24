@@ -118,7 +118,9 @@ export async function mintToken(cfg: LiveKitConfig, opts: TokenOptions): Promise
     identity: opts.identity,
     name: opts.profile.name,
     attributes: { color: opts.profile.color },
-    ttl: "2h",
+    // Only has to last until the call connects: LiveKit then renews it for as long as the
+    // person stays. Short, so someone who was removed or blocked can't come back with an old one.
+    ttl: "10m",
   });
   token.addGrant({
     room: opts.roomId,

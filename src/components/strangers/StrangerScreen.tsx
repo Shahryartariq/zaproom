@@ -10,7 +10,7 @@ import { Call, preloadLive } from "../live";
 import type { Connection, RoomInfo } from "../room/types";
 import { useHydrated } from "../useHydrated";
 import { useProfileDraft } from "../useProfileDraft";
-import { postJson, readJson } from "@/lib/fetch-json";
+import { failure, isFinal, postJson, readJson } from "@/lib/fetch-json";
 
 type Phase =
   | { step: "intro"; note?: string }
@@ -92,9 +92,9 @@ export function StrangerScreen() {
             });
             const m = await readJson<{ status: string; roomId: string; token: string; url: string }>(r);
             if (stopped || stale()) return;
-            if (r.status === 401 || r.status === 503) {
+            if (isFinal(r.status)) {
               leaveQueue();
-              setPhase({ step: "intro", note: m.error ?? "Your place in line expired. Start again." });
+              setPhase({ step: "intro", note: failure(r, m, "Your place in line expired. Start again.") });
               return;
             }
             if (m.status === "matched" && m.roomId && m.token && m.url) {

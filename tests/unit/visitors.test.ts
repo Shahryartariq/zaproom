@@ -4,6 +4,13 @@ import { beaconSchema, csvCell, duration, externalReferrer, flag, isBot, request
 const CHROME_WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
 
+describe("utmFrom with odd paths", () => {
+  it("never throws", () => {
+    expect(["//", "/\\", "//?utm_source=x"].map((p) => utmFrom(p).medium)).toEqual([null, null, null]);
+    expect(utmFrom("//?utm_source=x").source).toBe("x");
+  });
+});
+
 describe("requestInfo", () => {
   it("reads the address, Vercel's location headers and the browser", () => {
     const info = requestInfo(

@@ -1,7 +1,7 @@
 import { liveKitConfig } from "@/lib/config";
 import { adminGuard, backTo } from "@/lib/admin-route";
 import { visitorsByIdentity } from "@/lib/admin.server";
-import { db } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { closeRoom, removePerson } from "@/lib/livekit.server";
 import { LOUNGE_ROOM, QUEUE_ROOM } from "@/lib/rooms";
 import { blockVisitor } from "@/lib/visitors.server";
@@ -31,10 +31,12 @@ export async function POST(req: Request) {
     if ((action === "remove" || action === "block") && typeof identity === "string" && NAME.test(identity)) {
       let done = "removed";
       if (action === "block") {
-        const sql = await db();
-        const visitor = sql ? (await visitorsByIdentity(sql, [identity])).get(identity) : undefined;
-        if (!sql || !visitor) return backTo(req, "/admin/rooms?error=norecord");
-        await blockVisitor(sql, visitor, 24, `Removed from ${room}`);
+        const blocked = await withDb(async (sql) => {
+          const visitor = (await visitorsByIdentity(sql, [identity])).get(identity);
+          return visitor ? blockVisitor(sql, visitor, 24, `Removed from ${room}`) : false;
+        });
+        if (blocked.state === "down") return backTo(req, "/admin/rooms?error=database");
+        if (blocked.state === "off" || !blocked.data) return backTo(req, "/admin/rooms?error=norecord");
         done = "blocked";
       }
       await removePerson(cfg, room, identity);

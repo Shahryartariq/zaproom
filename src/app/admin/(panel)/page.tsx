@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { DatabaseDown } from "@/components/admin/DatabaseDown";
 import { DayChart } from "@/components/admin/DayChart";
 import { RankList } from "@/components/admin/RankList";
 import { ago, num } from "@/components/admin/format";
 import { RANGES, overview, parseRange, recentEvents } from "@/lib/admin.server";
 import { liveKitConfig } from "@/lib/config";
-import { db } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { lobbySnapshot } from "@/lib/livekit.server";
 import { EVENT_LABELS, duration, flag } from "@/lib/visitors";
 
@@ -24,13 +25,12 @@ export default async function AdminOverview({ searchParams }: PageProps<"/admin"
   const params = await searchParams;
   const range = parseRange(params.range);
   const bots = params.bots === "1";
-  const sql = await db();
   const cfg = liveKitConfig();
-  const [data, events, live] = await Promise.all([
-    sql ? overview(sql, range, bots) : null,
-    sql ? recentEvents(sql, 20) : [],
+  const [log, live] = await Promise.all([
+    withDb((sql) => Promise.all([overview(sql, range, bots), recentEvents(sql, 20)])),
     cfg ? lobbySnapshot(cfg).catch(() => null) : null,
   ]);
+  const [data, events] = log.state === "ok" ? log.data : [null, []];
 
   return (
     <div className="admin-page">
@@ -58,6 +58,8 @@ export default async function AdminOverview({ searchParams }: PageProps<"/admin"
           </a>
         </form>
       </header>
+
+      {log.state === "down" ? <DatabaseDown /> : null}
 
       <section className="admin-stats" aria-label="Right now">
         <Stat label="On the site now" value={data?.activeNow ?? 0} hint="last 5 minutes" live />

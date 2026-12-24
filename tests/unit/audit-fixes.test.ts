@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SenderLimit, limitBySender } from "@/lib/chat/flood";
-import { failure, postJson, readJson } from "@/lib/fetch-json";
+import { failure, isFinal, postJson, readJson } from "@/lib/fetch-json";
 import { sameOrigin } from "@/lib/http";
 
 describe("SenderLimit", () => {
@@ -21,6 +21,13 @@ describe("SenderLimit", () => {
     const mine = Array.from({ length: 30 }, (_, i) => ({ timestamp: i * 10, from: { identity: "me" } }));
     expect(limitBySender(mine, "me")).toHaveLength(30);
     expect(limitBySender(mine, "someone-else")).toHaveLength(10);
+  });
+});
+
+describe("isFinal", () => {
+  it("stops on refusals and keeps trying when the server is busy or unreachable", () => {
+    expect([400, 401, 403, 404, 503].map(isFinal)).toEqual([true, true, true, true, true]);
+    expect([200, 408, 429, 500, 502, 504].map(isFinal)).toEqual([false, false, false, false, false, false]);
   });
 });
 
