@@ -2,7 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 
 /**
  * Real text chat against a LiveKit server (CI runs `livekit-server --dev`).
- * Run with LIVEKIT_E2E=1 and the LIVEKIT_* variables set.
+ * Run with `pnpm e2e:call` and the LIVEKIT_* variables set.
  */
 
 // Retries would meet people left over from the first attempt, so each test runs once.

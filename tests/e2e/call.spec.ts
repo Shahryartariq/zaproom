@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 /**
  * Real calls against a LiveKit server (CI runs `livekit-server --dev` in Docker).
- * Run with LIVEKIT_E2E=1 and LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET set.
+ * Run with `pnpm e2e:call` and LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET set.
  */
 
 async function person(browser: Browser): Promise<Page> {
