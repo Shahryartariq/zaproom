@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useId, useSyncExternalStore } from "react";
-import { THEME_KEY, applyTheme, type ThemeChoice } from "@/lib/theme";
+import { useId, useSyncExternalStore } from "react";
+import { writeStored } from "@/lib/storage";
+import { THEME_KEY, applyTheme, parseChoice, type ThemeChoice } from "@/lib/theme";
 import { Icon } from "./Icon";
 
 const OPTIONS: { value: ThemeChoice; label: string; icon: "sun" | "moon" | "system" }[] = [
@@ -11,7 +12,7 @@ const OPTIONS: { value: ThemeChoice; label: string; icon: "sun" | "moon" | "syst
 ];
 
 function readChoice(): ThemeChoice {
-  return (document.documentElement.dataset.choice as ThemeChoice) || "dark";
+  return parseChoice(document.documentElement.dataset.choice);
 }
 
 /** The head script and applyTheme() write data-choice on <html>; watch it. */
@@ -25,31 +26,9 @@ export function ThemeSwitch() {
   const id = useId();
   const choice = useSyncExternalStore(subscribeChoice, readChoice, () => null);
 
-  useEffect(() => {
-    const media = matchMedia("(prefers-color-scheme: dark)");
-    const onDevice = () => {
-      if (document.documentElement.dataset.choice === "system") applyTheme("system");
-    };
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== THEME_KEY) return;
-      const next = (e.newValue as ThemeChoice) || "dark";
-      applyTheme(next);
-    };
-    media.addEventListener("change", onDevice);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      media.removeEventListener("change", onDevice);
-      window.removeEventListener("storage", onStorage);
-    };
-  }, []);
-
   function pick(next: ThemeChoice) {
     applyTheme(next);
-    try {
-      localStorage.setItem(THEME_KEY, next);
-    } catch {
-      // Not saved in private mode; the switch still works for this page.
-    }
+    writeStored(THEME_KEY, next);
   }
 
   return (

@@ -1,6 +1,10 @@
 export const THEME_KEY = "zaproom:theme";
 export type ThemeChoice = "light" | "dark" | "system";
 
+export function parseChoice(value: string | null | undefined): ThemeChoice {
+  return value === "light" || value === "system" ? value : "dark";
+}
+
 /**
  * Runs in <head> before the page paints, so a saved light/dark choice never flashes.
  * Dark is the default: video looks better on it.
