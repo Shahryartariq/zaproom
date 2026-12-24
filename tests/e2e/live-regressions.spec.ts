@@ -265,15 +265,15 @@ test("F-22: a full room on a phone scrolls instead of stacking tiles over each o
 });
 
 test("F-39: a message sent the moment someone joins still arrives", async ({ browser }) => {
-  const pia = await person(browser, "Pia");
-  const dov = await person(browser, "Dov");
-  await openChat(pia);
-  await openChat(dov);
-  await say(dov, "hello everyone");
-  await dov.getByRole("button", { name: "Message Pia" }).click();
-  await say(dov, "hi Pia");
-  // Both were lost before: Dov's messages got there ahead of the news that Dov had joined.
-  await expect(pia.getByLabel("Messages").getByText("hello everyone")).toBeVisible({ timeout: 10_000 });
-  await convo(pia, "Dov").click();
-  await expect(pia.getByLabel("Messages").getByText("hi Pia")).toBeVisible();
+  const nia = await person(browser, "Nia");
+  const omar = await person(browser, "Omar");
+  await openChat(nia);
+  await openChat(omar);
+  await say(omar, "hello everyone");
+  await omar.getByRole("button", { name: "Message Nia" }).click();
+  await say(omar, "hi Nia");
+  // Both were lost before: Omar's messages got there ahead of the news that Omar had joined.
+  await expect(nia.getByLabel("Messages").getByText("hello everyone")).toBeVisible({ timeout: 10_000 });
+  await convo(nia, "Omar").click();
+  await expect(nia.getByLabel("Messages").getByText("hi Nia")).toBeVisible();
 });
