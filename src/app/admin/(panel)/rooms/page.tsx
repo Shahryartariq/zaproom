@@ -26,13 +26,13 @@ const ERRORS: Record<string, string> = {
 export default async function AdminRooms({ searchParams }: PageProps<"/admin/rooms">) {
   const params = await searchParams;
   const cfg = liveKitConfig();
-  let rooms: AdminRoom[] = [];
-  let failed = false;
-  if (cfg) rooms = await adminRooms(cfg).catch(() => ((failed = true), []));
+  // Null when LiveKit can't be reached.
+  const open: AdminRoom[] | null = cfg ? await adminRooms(cfg).catch(() => null) : [];
+  const rooms = open ?? [];
   const found = await withDb((sql) => visitorsByIdentity(sql, rooms.flatMap((r) => r.people.map((p) => p.identity))));
   const visitors = found.state === "ok" ? found.data : new Map<string, string>();
   const done = typeof params.done === "string" ? DONE[params.done] : undefined;
-  const error = typeof params.error === "string" ? ERRORS[params.error] : failed ? "Couldn't reach LiveKit. Reload in a moment." : undefined;
+  const error = typeof params.error === "string" ? ERRORS[params.error] : open === null ? "Couldn't reach LiveKit. Reload in a moment." : undefined;
 
   return (
     <div className="admin-page">

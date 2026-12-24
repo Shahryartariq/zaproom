@@ -1,4 +1,4 @@
-import { z } from "@/lib/zod";
+import * as z from "@/lib/zod";
 import { announce, readStored, removeStored, subscribeStored, writeStored } from "@/lib/storage";
 import { MAX_TEXT } from "./protocol";
 import { GROUP, emptyState, forStorage, isDm, type ChatState } from "./state";

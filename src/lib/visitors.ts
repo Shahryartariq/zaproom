@@ -1,5 +1,5 @@
 import { UAParser } from "ua-parser-js";
-import { z } from "@/lib/zod";
+import * as z from "@/lib/zod";
 
 /** Pure helpers for the visitor log: reading requests and shaping data. No database here. */
 

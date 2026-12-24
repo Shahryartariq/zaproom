@@ -1,5 +1,5 @@
 import { BLOCKED_MESSAGE, isBlockedRequest, logEvent } from "@/lib/visitors.server";
-import { z } from "@/lib/zod";
+import * as z from "@/lib/zod";
 import { liveKitConfig } from "@/lib/config";
 import { NOT_CONFIGURED, error, json, limited, readBody, sameOrigin } from "@/lib/http";
 import { getRoom, mintToken } from "@/lib/livekit.server";
