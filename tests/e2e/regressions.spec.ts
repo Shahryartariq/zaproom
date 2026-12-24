@@ -25,7 +25,7 @@ test.describe("pre-join devices", () => {
     await page.goto(`/r/${ROOM_ID}`);
     await expect(page.getByText("No camera was found. You can still join with your microphone.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Turn microphone off" })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByLabel("Microphone", { exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Microphone" })).toBeVisible();
     await expect(page.locator(".preview video")).toHaveCount(0);
   });
 
@@ -43,7 +43,7 @@ test.describe("pre-join devices", () => {
     await mockApi(page);
     await page.goto(`/r/${ROOM_ID}`);
     await expect(page.locator(".preview video")).toBeVisible();
-    await expect(page.getByLabel("Camera", { exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Camera" })).toBeVisible();
     // Give a second request time to happen.
     await page.waitForTimeout(1000);
     expect(await page.evaluate(() => (window as unknown as { __asks: number }).__asks)).toBe(1);

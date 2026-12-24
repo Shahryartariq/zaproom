@@ -6,6 +6,11 @@ import { expect, test, type Browser, type BrowserContextOptions, type Page } fro
  */
 test.describe.configure({ retries: 0 });
 
+// People left behind by a failed test would still be in the chat for the next one.
+test.afterEach(async ({ browser }) => {
+  await Promise.all(browser.contexts().map((c) => c.close()));
+});
+
 async function person(browser: Browser, name: string, options: BrowserContextOptions = {}, init?: () => void): Promise<Page> {
   const ctx = await browser.newContext({ permissions: ["camera", "microphone"], ...options });
   await ctx.addInitScript((n) => {
@@ -255,4 +260,18 @@ test("F-22: many tiles on a phone scroll instead of covering the call buttons", 
   expect(box.tiles).toBeGreaterThanOrEqual(119);
   expect(box.scrolls).toBe(true);
   await page.context().close();
+});
+
+test("F-39: a message sent the moment someone joins still arrives", async ({ browser }) => {
+  const pia = await person(browser, "Pia");
+  const dov = await person(browser, "Dov");
+  await openChat(pia);
+  await openChat(dov);
+  await say(dov, "hello everyone");
+  await dov.getByRole("button", { name: "Message Pia" }).click();
+  await say(dov, "hi Pia");
+  // Both were lost before: Dov's messages got there ahead of the news that Dov had joined.
+  await expect(pia.getByLabel("Messages").getByText("hello everyone")).toBeVisible({ timeout: 10_000 });
+  await convo(pia, "Dov").click();
+  await expect(pia.getByLabel("Messages").getByText("hi Pia")).toBeVisible();
 });

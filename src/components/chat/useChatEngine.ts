@@ -3,6 +3,7 @@
 import { useParticipants, useRoomContext } from "@livekit/components-react";
 import { countMessage } from "@/lib/activity";
 import { parseBlocked, readBlocked, setBlocked, subscribeBlocked } from "@/lib/chat/blocked";
+import { EarlyPackets } from "@/lib/chat/early";
 import { MESSAGE_LIMIT, SEND_LIMIT, SIGNAL_LIMIT, SenderLimit, TOO_FAST } from "@/lib/chat/flood";
 import { loadSaved, onChatsCleared, saveChats } from "@/lib/chat/saved";
 import { RoomEvent, type Participant, type RemoteParticipant } from "livekit-client";
@@ -57,6 +58,10 @@ const narrowStore = {
   get: () => matchMedia(narrowStore.query).matches,
 };
 
+/** How many messages from people not announced yet are held, and for how long. */
+const EARLY_MAX = 50;
+const EARLY_MS = 20_000;
+
 export function toPerson(p: Participant): Person {
   return { identity: p.identity, name: p.name || "Guest", color: p.attributes?.color ?? "lilac" };
 }
@@ -97,8 +102,21 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
   useEffect(() => {
     const flood = new SenderLimit(MESSAGE_LIMIT.max, MESSAGE_LIMIT.windowMs);
     const signals = new SenderLimit(SIGNAL_LIMIT.max, SIGNAL_LIMIT.windowMs);
-    const onData = (payload: Uint8Array, from?: RemoteParticipant, _kind?: unknown, topic?: string) => {
-      if (!from || view.current.blocked.has(from.identity)) return;
+    const early = new EarlyPackets<{ payload: Uint8Array; topic?: string }>(EARLY_MAX, EARLY_MS);
+    const onData = (
+      payload: Uint8Array,
+      from?: RemoteParticipant,
+      _kind?: unknown,
+      topic?: string,
+      _encryption?: unknown,
+      identity?: string,
+    ) => {
+      if (!from) {
+        // The server sets the identity, so it can be trusted before we've met its owner.
+        if (identity && topic === CHAT_TOPIC) early.hold(identity, { payload, topic });
+        return;
+      }
+      if (view.current.blocked.has(from.identity)) return;
       const packet = decodePacket(payload);
       if (!packet) return;
 
@@ -147,9 +165,12 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
         dispatch({ type: "seen", key: dmKey(from.identity), upTo: packet.upTo });
       }
     };
-    room.on(RoomEvent.DataReceived, onData);
+    // After the other listeners, so "Sara joined" comes before what Sara said.
+    const met = (p: RemoteParticipant) =>
+      queueMicrotask(() => early.take(p.identity).forEach(({ payload, topic }) => onData(payload, p, undefined, topic)));
+    room.on(RoomEvent.DataReceived, onData).on(RoomEvent.ParticipantConnected, met);
     return () => {
-      room.off(RoomEvent.DataReceived, onData);
+      room.off(RoomEvent.DataReceived, onData).off(RoomEvent.ParticipantConnected, met);
     };
   }, [room]);
 

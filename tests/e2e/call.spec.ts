@@ -42,6 +42,8 @@ test("two people share a room: video, audio, chat, reactions and leaving", async
   await alice.getByRole("button", { name: "Join room" }).click();
   await expect(alice.locator(".call")).toBeVisible();
   await expect(alice.locator(".tile")).toHaveCount(1);
+  // The tile gets her name from the server, so this waits until she's really in.
+  await expect(alice.locator(".tile")).toContainText("Alice", { timeout: 15_000 });
 
   await bob.goto(roomPath);
   await expect(bob.getByText("1 person inside")).toBeVisible();
