@@ -238,7 +238,7 @@ test("F-10, F-11: two shared screens are both shown, and call chat follows the s
   await jon.context().close();
 });
 
-test("F-22: many tiles on a phone scroll instead of covering the call buttons", async ({ browser }) => {
+test("F-22: a full room on a phone scrolls instead of stacking tiles over each other", async ({ browser }) => {
   const page = await person(browser, "Gia", { viewport: { width: 390, height: 640 }, hasTouch: true, isMobile: true });
   await startRoom(page, "Full house", "Voice");
   await joinCall(page);
@@ -249,15 +249,17 @@ test("F-22: many tiles on a phone scroll instead of covering the call buttons", 
     grid.dataset.count = "6";
     grid.dataset.many = "true";
     for (let i = 0; i < 11; i++) grid.append(grid.firstElementChild!.cloneNode(true));
+    const tiles = [...grid.children].map((t) => t.getBoundingClientRect());
     return {
-      tiles: Math.max(...[...grid.children].map((t) => t.getBoundingClientRect().height)),
+      // Rows must not run into each other: each tile starts below the one above it.
+      overlaps: tiles.filter((t) => tiles.some((o) => o.left === t.left && o.top < t.top && o.bottom > t.top)).length,
       grid: grid.getBoundingClientRect().bottom,
       controls: document.querySelector(".controls")!.getBoundingClientRect().top,
-      scrolls: grid.scrollHeight > grid.clientHeight,
+      scrolls: grid.scrollHeight > grid.clientHeight && getComputedStyle(grid).overflowY === "auto",
     };
   });
   expect(box.grid).toBeLessThanOrEqual(box.controls);
-  expect(box.tiles).toBeGreaterThanOrEqual(119);
+  expect(box.overlaps).toBe(0);
   expect(box.scrolls).toBe(true);
   await page.context().close();
 });
