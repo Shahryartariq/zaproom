@@ -11,18 +11,20 @@ export const CHAT_TOPIC = "zr.chat";
 export const TYPING_TOPIC = "zr.typing";
 export const MAX_TEXT = 1000;
 
-const id = z.string().regex(/^[a-zA-Z0-9-]{8,40}$/);
+const id = z.string().check(z.regex(/^[a-zA-Z0-9-]{8,40}$/));
+
+const identity = z.optional(z.string().check(z.maxLength(64)));
 
 const messagePacket = z.object({
   t: z.literal("msg"),
   id,
-  text: z.string().min(1).max(MAX_TEXT),
+  text: z.string().check(z.minLength(1), z.maxLength(MAX_TEXT)),
   /** Set for direct messages: the recipient's identity. */
-  to: z.string().max(64).optional(),
+  to: identity,
 });
 
 const seenPacket = z.object({ t: z.literal("seen"), upTo: id });
-const typingPacket = z.object({ t: z.literal("typing"), to: z.string().max(64).optional() });
+const typingPacket = z.object({ t: z.literal("typing"), to: identity });
 
 export const packetSchema = z.discriminatedUnion("t", [messagePacket, seenPacket, typingPacket]);
 export type Packet = z.infer<typeof packetSchema>;

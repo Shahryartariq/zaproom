@@ -14,16 +14,16 @@ const message = z.object({
   from: z.string(),
   name: z.string(),
   color: z.string(),
-  text: z.string().max(MAX_TEXT),
+  text: z.string().check(z.maxLength(MAX_TEXT)),
   at: z.number(),
   mine: z.boolean(),
-  seen: z.boolean().optional(),
-  system: z.boolean().optional(),
+  seen: z.optional(z.boolean()),
+  system: z.optional(z.boolean()),
 });
 
 const conversation = z.object({
   key: z.string(),
-  peer: z.object({ identity: z.string(), name: z.string(), color: z.string() }).optional(),
+  peer: z.optional(z.object({ identity: z.string(), name: z.string(), color: z.string() })),
   messages: z.array(message),
   unread: z.number(),
   lastAt: z.number(),

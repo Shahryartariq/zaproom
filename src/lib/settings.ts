@@ -13,18 +13,18 @@ export const SOUNDS = [
 export type SoundId = (typeof SOUNDS)[number]["id"];
 
 export const settingsSchema = z.object({
-  sound: z.enum(SOUNDS.map((s) => s.id) as [SoundId, ...SoundId[]]).catch("ting"),
-  volume: z.number().min(0).max(1).catch(0.6),
+  sound: z.catch(z.enum(SOUNDS.map((s) => s.id) as [SoundId, ...SoundId[]]), "ting"),
+  volume: z.catch(z.number().check(z.gte(0), z.lte(1)), 0.6),
   /** Ring for messages in the global chat and text rooms. */
-  ringGroup: z.boolean().catch(true),
+  ringGroup: z.catch(z.boolean(), true),
   /** Ring for direct messages. */
-  ringDirect: z.boolean().catch(true),
+  ringDirect: z.catch(z.boolean(), true),
   /** Ring for chat messages during calls. */
-  ringCalls: z.boolean().catch(true),
+  ringCalls: z.catch(z.boolean(), true),
   /** Show a system notification when the tab is in the background. */
-  desktop: z.boolean().catch(false),
+  desktop: z.catch(z.boolean(), false),
   /** Enter sends; Shift+Enter adds a line. Off: Ctrl/Cmd+Enter sends. */
-  enterToSend: z.boolean().catch(true),
+  enterToSend: z.catch(z.boolean(), true),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;

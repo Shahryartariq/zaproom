@@ -29,41 +29,36 @@ export function tidy(value: string): string {
   return value.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
 }
 
-export const nameSchema = z
-  .string()
-  .transform(tidy)
-  .pipe(
-    z
-      .string()
-      .min(1, "Enter a name so people know who you are.")
-      .max(24, "Keep your name to 24 characters.")
-      .regex(NAME_CHARS, "Use letters, numbers, spaces, dots, dashes or apostrophes."),
-  );
+const tidied = z.pipe(z.string(), z.transform(tidy));
+
+export const nameSchema = z.pipe(
+  tidied,
+  z.string().check(
+    z.minLength(1, "Enter a name so people know who you are."),
+    z.maxLength(24, "Keep your name to 24 characters."),
+    z.regex(NAME_CHARS, "Use letters, numbers, spaces, dots, dashes or apostrophes."),
+  ),
+);
 
 export const colorSchema = z.enum(COLOR_IDS);
 
 export const profileSchema = z.object({ name: nameSchema, color: colorSchema });
 export type Profile = z.infer<typeof profileSchema>;
 
-export const roomTitleSchema = z
-  .string()
-  .transform(tidy)
-  .pipe(
-    z
-      .string()
-      .min(2, "Give the room a name of at least 2 characters.")
-      .max(40, "Keep the room name to 40 characters.")
-      .regex(TITLE_CHARS, "Room names can use letters, numbers, spaces and simple punctuation."),
-  );
+export const roomTitleSchema = z.pipe(
+  tidied,
+  z.string().check(
+    z.minLength(2, "Give the room a name of at least 2 characters."),
+    z.maxLength(40, "Keep the room name to 40 characters."),
+    z.regex(TITLE_CHARS, "Room names can use letters, numbers, spaces and simple punctuation."),
+  ),
+);
 
-export const roomTopicSchema = z
-  .string()
-  .transform(tidy)
-  .pipe(z.string().max(80, "Keep the topic to 80 characters."));
+export const roomTopicSchema = z.pipe(tidied, z.string().check(z.maxLength(80, "Keep the topic to 80 characters.")));
 
 export const createRoomSchema = z.object({
   title: roomTitleSchema,
-  topic: roomTopicSchema.optional().default(""),
+  topic: z._default(z.optional(roomTopicSchema), ""),
   visibility: z.enum(["public", "private"]),
   kind: z.enum(["video", "voice", "text"]),
 });

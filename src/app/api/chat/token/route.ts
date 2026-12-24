@@ -9,7 +9,7 @@ import { RateLimiter } from "@/lib/rate-limit";
 import { LOUNGE_ROOM } from "@/lib/rooms";
 
 const limit = new RateLimiter(20, 60_000);
-const bodySchema = profileSchema.extend({ device: z.string().regex(DEVICE_KEY, "Reload the page and try again.") });
+const bodySchema = z.extend(profileSchema, { device: z.string().check(z.regex(DEVICE_KEY, "Reload the page and try again.")) });
 
 /**
  * A pass for the global chat. The identity comes from the browser's device key, so it

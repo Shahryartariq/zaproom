@@ -12,12 +12,12 @@ export const VISITOR_MAX_AGE = 400 * 24 * 60 * 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
 
-const short = (max: number) => z.string().trim().max(max).optional();
+const short = (max: number) => z.optional(z.string().check(z.trim(), z.maxLength(max)));
 
 /** What the browser reports on each page view. Everything is optional and capped. */
 export const viewSchema = z.object({
   type: z.literal("view"),
-  path: z.string().trim().min(1).max(500).startsWith("/"),
+  path: z.string().check(z.trim(), z.minLength(1), z.maxLength(500), z.startsWith("/")),
   title: short(200),
   referrer: short(500),
   screen: short(20),
@@ -25,15 +25,15 @@ export const viewSchema = z.object({
   lang: short(35),
   langs: short(200),
   tz: short(64),
-  scheme: z.enum(["dark", "light"]).optional(),
+  scheme: z.optional(z.enum(["dark", "light"])),
 });
 
 /** Sent when a page is left: time spent and messages sent on it. */
 export const leaveSchema = z.object({
   type: z.literal("leave"),
-  viewId: z.number().int().positive(),
-  seconds: z.number().int().min(0).max(24 * 60 * 60),
-  messages: z.number().int().min(0).max(10_000).default(0),
+  viewId: z.int().check(z.positive()),
+  seconds: z.int().check(z.gte(0), z.lte(24 * 60 * 60)),
+  messages: z._default(z.int().check(z.gte(0), z.lte(10_000)), 0),
 });
 
 export const beaconSchema = z.discriminatedUnion("type", [viewSchema, leaveSchema]);
@@ -124,7 +124,8 @@ export function requestInfo(headers: Headers): RequestInfo {
 
 /** Campaign tags from the first page someone landed on. */
 export function utmFrom(path: string): { source: string | null; medium: string | null; campaign: string | null } {
-  const params = new URL(path, "http://x").searchParams;
+  // Not new URL(path): something like "//" isn't a valid address and would throw.
+  const params = new URLSearchParams(path.split("#")[0]!.split("?").slice(1).join("?"));
   const get = (k: string) => params.get(k)?.trim().slice(0, 100) || null;
   return { source: get("utm_source"), medium: get("utm_medium"), campaign: get("utm_campaign") };
 }
