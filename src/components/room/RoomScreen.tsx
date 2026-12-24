@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Call, ChatApp, LeaveButton } from "../live";
 import { CONNECT_FAILED, OFFLINE, failure, readJson } from "@/lib/fetch-json";
-import { CopyInvite } from "./CopyInvite";
+import { CopyInvite, ShareInvite } from "./CopyInvite";
 import { PreJoin } from "./PreJoin";
 import { TextJoin } from "./TextJoin";
 import type { Connection, MediaChoices, RoomInfo } from "./types";
@@ -28,16 +28,19 @@ function forgetJustCreated() {
   history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
-function CreatedNotice({ id }: { id: string }) {
+function CreatedNotice({ id, title }: { id: string; title: string }) {
   return (
     <div className="notice created" role="status">
       <p>
         <strong>Your room is ready.</strong> Send the link to the people you want here, then join.
       </p>
+      <ShareInvite roomId={id} title={title} />
       <CopyInvite roomId={id} />
     </div>
   );
 }
+
+const REFRESH_MS = 10_000;
 
 type State =
   | { step: "loading" }
@@ -70,6 +73,29 @@ export function RoomScreen({ id }: { id: string }) {
       cancelled = true;
     };
   }, [id, attempt]);
+
+  // While you get ready, keep the number of people inside current. Quiet: a failed
+  // refresh changes nothing, and joining gives the real answer.
+  const waiting = state.step === "prejoin";
+  useEffect(() => {
+    if (!waiting) return;
+    let stop = false;
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch(`/api/rooms/${id}`, { cache: "no-store" });
+        const { count } = await readJson<RoomInfo>(res);
+        if (stop || !res.ok || typeof count !== "number") return;
+        setState((s) => (s.step === "prejoin" && s.info.count !== count ? { ...s, info: { ...s.info, count } } : s));
+      } catch {
+        // Offline for a moment.
+      }
+    }, REFRESH_MS);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
+  }, [waiting, id]);
 
   useEffect(() => {
     document.title = state.step === "call" || state.step === "prejoin" ? `${state.info.title} | Zaproom` : "Join a room | Zaproom";
@@ -140,7 +166,7 @@ export function RoomScreen({ id }: { id: string }) {
     const info = state.info;
     return (
       <>
-        {created ? <CreatedNotice id={info.id} /> : null}
+        {created ? <CreatedNotice id={info.id} title={info.title} /> : null}
         <TextJoin
           info={info}
           onJoin={(conn) => {
@@ -156,7 +182,7 @@ export function RoomScreen({ id }: { id: string }) {
     const info = state.info;
     return (
       <>
-        {created ? <CreatedNotice id={info.id} /> : null}
+        {created ? <CreatedNotice id={info.id} title={info.title} /> : null}
         <PreJoin
           info={info}
           onJoin={(conn, media) => {

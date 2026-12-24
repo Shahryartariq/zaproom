@@ -1,7 +1,29 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Icon } from "../Icon";
+
+const noop = () => () => {};
+/** Phones and tablets have a share sheet people know; on a desktop, copying the link is quicker. */
+const canShare = () => typeof navigator.share === "function" && matchMedia("(pointer: coarse)").matches;
+
+/** Opens the phone's share sheet with the invite link. Nothing on devices without one. */
+export function ShareInvite({ roomId, title }: { roomId: string; title: string }) {
+  const available = useSyncExternalStore(noop, canShare, () => false);
+  if (!available) return null;
+  return (
+    <button
+      type="button"
+      className="btn"
+      onClick={() => {
+        // Closing the share sheet rejects; that's not an error.
+        navigator.share({ title: `${title} on Zaproom`, url: `${location.origin}/r/${roomId}` }).catch(() => {});
+      }}
+    >
+      Share
+    </button>
+  );
+}
 
 export function CopyInvite({ roomId }: { roomId: string }) {
   const [copied, setCopied] = useState(false);
