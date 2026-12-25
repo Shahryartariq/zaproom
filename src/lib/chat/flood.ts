@@ -26,16 +26,22 @@ export class SenderLimit {
   }
 }
 
-/** A little above what a fast typist can send by hand (the sender's own limit is 6 per 6 s). */
+/** What one person may send. Above it they're told to slow down. */
+export const SEND_LIMIT = { max: 6, windowMs: 6_000 };
+export const TOO_FAST = "You're sending messages very fast. Wait a few seconds.";
+/** A little above that: what everyone else accepts from one sender. */
 export const MESSAGE_LIMIT = { max: 10, windowMs: 10_000 };
+/** "Typing" and "seen" signals: a person makes one every couple of seconds at most. */
+export const SIGNAL_LIMIT = { max: 30, windowMs: 10_000 };
 export const REACTION_LIMIT = { max: 8, windowMs: 4_000 };
 
-/** The same limit applied to a message list (the in-call chat keeps its own list). */
+/** The same limit applied to a message list (the in-call chat keeps its own list). Your own always show. */
 export function limitBySender<T extends { timestamp: number; from?: { identity: string } }>(
   messages: readonly T[],
+  me: string,
   max = MESSAGE_LIMIT.max,
   windowMs = MESSAGE_LIMIT.windowMs,
 ): T[] {
   const limit = new SenderLimit(max, windowMs);
-  return messages.filter((m) => !m.from || limit.allow(m.from.identity, m.timestamp));
+  return messages.filter((m) => !m.from || m.from.identity === me || limit.allow(m.from.identity, m.timestamp));
 }

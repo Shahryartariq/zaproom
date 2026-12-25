@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { clearSavedChats } from "@/lib/chat/saved";
 import { SOUNDS, type SoundId } from "@/lib/settings";
 import { playSound } from "@/lib/sounds";
 import { Icon } from "../Icon";
@@ -159,11 +160,7 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
             type="button"
             className="btn small"
             onClick={() => {
-              try {
-                for (const key of Object.keys(localStorage)) if (key.startsWith("zaproom:chat:")) localStorage.removeItem(key);
-              } catch {
-                // Nothing stored.
-              }
+              clearSavedChats();
               setCleared(true);
             }}
           >
@@ -171,7 +168,7 @@ function SettingsBody({ onClose }: { onClose: () => void }) {
           </button>
           {cleared ? (
             <span className="hint" role="status">
-              Deleted. Open chats keep their messages until you reload.
+              Deleted. The other person still has their copy.
             </span>
           ) : null}
         </div>

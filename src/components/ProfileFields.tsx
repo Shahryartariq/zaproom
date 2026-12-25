@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { AVATAR_COLORS, type AvatarColorId } from "@/lib/profile";
 import { Avatar } from "./Avatar";
+import { useTypedEarly } from "./useTypedEarly";
 
 type Props = {
   name: string;
@@ -16,6 +17,8 @@ type Props = {
 /** Name + colour inputs, shared by the lobby, pre-join and stranger screens. */
 export function ProfileFields({ name, color, onName, onColor, error, autoFocus }: Props) {
   const id = useId();
+  const nameRef = useTypedEarly<HTMLInputElement>(name, onName);
+  const colorRef = useTypedEarly<HTMLDivElement>(color, (v) => onColor(v as AvatarColorId));
   return (
     <>
       <div className="you">
@@ -24,6 +27,7 @@ export function ProfileFields({ name, color, onName, onColor, error, autoFocus }
           <span>Your name</span>
           <input
             id={`${id}-name`}
+            ref={nameRef}
             className="input"
             value={name}
             onChange={(e) => onName(e.target.value)}
@@ -44,7 +48,7 @@ export function ProfileFields({ name, color, onName, onColor, error, autoFocus }
       ) : null}
       <fieldset className="choice-group">
         <legend>Colour</legend>
-        <div className="swatches">
+        <div className="swatches" ref={colorRef}>
           {AVATAR_COLORS.map((c) => (
             <span key={c.id} className={`c-${c.id}`}>
               <input

@@ -1,5 +1,5 @@
-import { logEvent } from "@/lib/visitors.server";
-import { z } from "@/lib/zod";
+import { BLOCKED_MESSAGE, isBlockedRequest, logEvent } from "@/lib/visitors.server";
+import * as z from "@/lib/zod";
 import { liveKitConfig } from "@/lib/config";
 import { NOT_CONFIGURED, error, json, limited, readBody, sameOrigin } from "@/lib/http";
 import { createRoom, markMatched, mintToken, queueEntries } from "@/lib/livekit.server";
@@ -8,9 +8,10 @@ import { profileSchema } from "@/lib/profile";
 import { RateLimiter } from "@/lib/rate-limit";
 import { strangerRoomId, verifyTicket } from "@/lib/ticket";
 
-// Clients ask every 1.5 s while waiting.
-const limit = new RateLimiter(90, 60_000);
-const bodySchema = z.object({ ticket: z.string().max(200) });
+// Clients ask every 1.5 s while waiting, and several people can share one address
+// (a campus, a mobile network), so this leaves room for six of them.
+const limit = new RateLimiter(240, 60_000);
+const bodySchema = z.object({ ticket: z.string().check(z.maxLength(200)) });
 
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return error(403, "Cross-site requests aren't allowed.");
@@ -30,6 +31,9 @@ export async function POST(req: Request) {
     // Still connecting to the queue, or nobody to pair with yet.
     if (result.status === "absent") return json({ status: "waiting", ahead: 0 });
     if (result.status === "waiting") return json(result);
+
+    // Checked again here, not only when joining the line: a block can start while waiting.
+    if (await isBlockedRequest()) return error(403, BLOCKED_MESSAGE);
 
     const info = infos.find((p) => p.identity === me);
     const profile = profileSchema.safeParse({ name: info?.name, color: info?.attributes?.color });

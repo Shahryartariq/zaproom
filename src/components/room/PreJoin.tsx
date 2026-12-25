@@ -8,6 +8,7 @@ import { ProfileFields } from "../ProfileFields";
 import { useHydrated } from "../useHydrated";
 import { useProfileDraft } from "../useProfileDraft";
 import { postJson } from "@/lib/fetch-json";
+import { devicePermission, openMedia, previewProblem } from "@/lib/media";
 import type { Connection, MediaChoices, RoomInfo } from "./types";
 
 type Props = {
@@ -109,22 +110,24 @@ export function PreJoin({ info, onJoin }: Props) {
 
         {media.devices.audio.length > 0 || media.devices.video.length > 0 ? (
           <div className="device-row">
-            <label className="field" htmlFor={`${id}-mic`}>
-              <span>Microphone</span>
-              <select
-                id={`${id}-mic`}
-                className="input"
-                value={media.audioDeviceId}
-                onChange={(e) => media.setAudioDevice(e.target.value)}
-              >
-                {media.devices.audio.map((d, i) => (
-                  <option key={d.deviceId || i} value={d.deviceId}>
-                    {d.label || `Microphone ${i + 1}`}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {!voice ? (
+            {media.devices.audio.length > 0 ? (
+              <label className="field" htmlFor={`${id}-mic`}>
+                <span>Microphone</span>
+                <select
+                  id={`${id}-mic`}
+                  className="input"
+                  value={media.audioDeviceId}
+                  onChange={(e) => media.setAudioDevice(e.target.value)}
+                >
+                  {media.devices.audio.map((d, i) => (
+                    <option key={d.deviceId || i} value={d.deviceId}>
+                      {d.label || `Microphone ${i + 1}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {!voice && media.devices.video.length > 0 ? (
               <label className="field" htmlFor={`${id}-cam`}>
                 <span>Camera</span>
                 <select
@@ -170,8 +173,11 @@ function useLocalPreview(wantVideo: boolean) {
   const [captured, setCaptured] = useState<MediaStream | null>(null);
   const [level, setLevel] = useState(0);
   const [devices, setDevices] = useState<Devices>({ audio: [], video: [] });
+  // The devices picked in the menus. Empty until then: the browser's own choice is used,
+  // and "active" says which devices that turned out to be.
   const [audioDeviceId, setAudioDevice] = useState("");
   const [videoDeviceId, setVideoDevice] = useState("");
+  const [active, setActive] = useState({ audio: "", video: "" });
   const [failure, setFailure] = useState<string | null>(null);
   const wanted = supported && (audioOn || videoOn);
   const stream = wanted ? captured : null;
@@ -179,48 +185,33 @@ function useLocalPreview(wantVideo: boolean) {
   useEffect(() => {
     if (!wanted) return;
     let cancelled = false;
-    let current: MediaStream | null = null;
+    let current: MediaStreamTrack[] = [];
     const constraints: MediaStreamConstraints = {
       audio: audioOn ? (audioDeviceId ? { deviceId: { exact: audioDeviceId } } : true) : false,
       video: videoOn ? (videoDeviceId ? { deviceId: { exact: videoDeviceId } } : { width: 1280, height: 720 }) : false,
     };
-    navigator.mediaDevices
-      .getUserMedia(constraints)
-      .then(async (s) => {
-        if (cancelled) return s.getTracks().forEach((t) => t.stop());
-        current = s;
-        setCaptured(s);
-        setFailure(null);
-        const list = await navigator.mediaDevices.enumerateDevices();
-        if (cancelled) return;
-        setDevices({
-          audio: list.filter((d) => d.kind === "audioinput"),
-          video: list.filter((d) => d.kind === "videoinput"),
-        });
-        const a = s.getAudioTracks()[0]?.getSettings().deviceId;
-        const v = s.getVideoTracks()[0]?.getSettings().deviceId;
-        if (a) setAudioDevice((cur) => cur || a);
-        if (v) setVideoDevice((cur) => cur || v);
-      })
-      .catch((err: DOMException) => {
-        if (cancelled) return;
-        setCaptured(null);
-        if (err.name === "NotAllowedError") {
-          setFailure("Camera and microphone are blocked. Allow them in your browser's site settings, or join and listen.");
-          setVideoOn(false);
-          setAudioOn(false);
-        } else if (err.name === "NotFoundError") {
-          setFailure("No camera or microphone found. You can still join, listen and chat.");
-          setVideoOn(false);
-          setAudioOn(false);
-        } else {
-          setFailure("Your camera or microphone is busy in another app. Close it there, or join without it.");
-          setVideoOn(false);
-        }
+    void openMedia((c) => navigator.mediaDevices.getUserMedia(c), constraints, devicePermission).then(async ({ tracks, failed }) => {
+      if (cancelled) return tracks.forEach((t) => t.stop());
+      current = tracks;
+      setCaptured(tracks.length ? new MediaStream(tracks) : null);
+      if (failed.audio) setAudioOn(false);
+      if (failed.video) setVideoOn(false);
+      // Turning a failed device off opens the other one again; keep what was said about it.
+      const problem = previewProblem(failed, tracks.length > 0);
+      if (problem) setFailure(problem);
+      if (!tracks.length) return;
+      const list = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      if (cancelled) return;
+      setDevices({
+        audio: list.filter((d) => d.kind === "audioinput"),
+        video: list.filter((d) => d.kind === "videoinput"),
       });
+      const id = (kind: string) => tracks.find((t) => t.kind === kind)?.getSettings().deviceId;
+      setActive((cur) => ({ audio: id("audio") ?? cur.audio, video: id("video") ?? cur.video }));
+    });
     return () => {
       cancelled = true;
-      current?.getTracks().forEach((t) => t.stop());
+      current.forEach((t) => t.stop());
     };
   }, [wanted, audioOn, videoOn, audioDeviceId, videoDeviceId]);
 
@@ -261,22 +252,34 @@ function useLocalPreview(wantVideo: boolean) {
     stream,
     level: micTrack ? level : 0,
     devices,
-    audioDeviceId,
-    videoDeviceId,
+    audioDeviceId: audioDeviceId || active.audio,
+    videoDeviceId: videoDeviceId || active.video,
     problem: supported
       ? failure
       : "This browser can't use a camera or microphone here. Try Chrome, Edge, Firefox or Safari over HTTPS.",
     bindVideo,
-    toggleAudio: () => setAudioOn((v) => !v),
-    toggleVideo: () => setVideoOn((v) => !v),
-    setAudioDevice,
-    setVideoDevice,
+    toggleAudio: () => {
+      setFailure(null);
+      setAudioOn((v) => !v);
+    },
+    toggleVideo: () => {
+      setFailure(null);
+      setVideoOn((v) => !v);
+    },
+    setAudioDevice: (id: string) => {
+      setFailure(null);
+      setAudioDevice(id);
+    },
+    setVideoDevice: (id: string) => {
+      setFailure(null);
+      setVideoDevice(id);
+    },
     stop: () => stream?.getTracks().forEach((t) => t.stop()),
     choices: (): MediaChoices => ({
       audio: audioOn,
       video: videoOn,
-      audioDeviceId: audioDeviceId || undefined,
-      videoDeviceId: videoDeviceId || undefined,
+      audioDeviceId: audioDeviceId || active.audio || undefined,
+      videoDeviceId: videoDeviceId || active.video || undefined,
     }),
   };
 }

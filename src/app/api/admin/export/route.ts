@@ -1,6 +1,6 @@
 import { adminGuard } from "@/lib/admin-route";
 import { exportVisitors, parseRange } from "@/lib/admin.server";
-import { db } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { csvCell } from "@/lib/visitors";
 
 const COLUMNS = [
@@ -14,10 +14,13 @@ const COLUMNS = [
 export async function GET(req: Request) {
   const denied = await adminGuard(req);
   if (denied) return denied;
-  const sql = await db();
-  if (!sql) return new Response("No database is connected.", { status: 503 });
   const range = parseRange(new URL(req.url).searchParams.get("range"));
-  const rows = await exportVisitors(sql, range);
+  const result = await withDb((sql) => exportVisitors(sql, range));
+  if (result.state !== "ok") {
+    const why = result.state === "off" ? "No database is connected." : "The database can't be reached right now. Try again in a moment.";
+    return new Response(why, { status: 503 });
+  }
+  const rows = result.data;
   const lines = [
     COLUMNS.join(","),
     ...rows.map((r) => COLUMNS.map((c) => csvCell(r[c] instanceof Date ? (r[c] as Date).toISOString() : r[c])).join(",")),

@@ -4,7 +4,8 @@ import { getRoom } from "@/lib/livekit.server";
 import { RateLimiter } from "@/lib/rate-limit";
 import { isRoomId } from "@/lib/rooms";
 
-const limit = new RateLimiter(60, 60_000);
+// The join screen refreshes this every 10 s.
+const limit = new RateLimiter(240, 60_000);
 
 /** What the pre-join screen needs: the room's name, type and how many are inside. */
 export async function GET(req: Request, ctx: RouteContext<"/api/rooms/[id]">) {

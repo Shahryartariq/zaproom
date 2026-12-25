@@ -7,12 +7,15 @@ import { RateLimiter } from "@/lib/rate-limit";
 import { newRoomId, type LobbySnapshot } from "@/lib/rooms";
 
 const createLimit = new RateLimiter(6, 10 * 60_000);
-const readLimit = new RateLimiter(60, 60_000);
+// Every open lobby asks 12 times a minute; many people can share one address.
+const readLimit = new RateLimiter(240, 60_000);
 
 // One LiveKit lookup serves every visitor for a few seconds.
 let cached: { at: number; data: LobbySnapshot } | null = null;
 let inflight: Promise<LobbySnapshot> | null = null;
 const FRESH_MS = 4000;
+/** While LiveKit can't be reached, the last list is shown for this long, then the truth. */
+const STALE_MS = 60_000;
 
 export async function GET(req: Request) {
   const blocked = limited(readLimit, req, "lobby");
@@ -33,7 +36,7 @@ export async function GET(req: Request) {
       await inflight;
     } catch (e) {
       console.error("[rooms] lobby lookup failed", e);
-      if (!cached) return error(502, "Couldn't reach the call server. Try again in a moment.");
+      if (!cached || Date.now() - cached.at > STALE_MS) return error(502, "Couldn't reach the call server. Try again in a moment.");
     }
   }
   return json(cached!.data);

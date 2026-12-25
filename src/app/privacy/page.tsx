@@ -1,11 +1,18 @@
 import type { Metadata } from "next";
 import { pageMeta } from "@/lib/seo";
+import { retentionDays } from "@/lib/visitors.server";
 
 export const metadata: Metadata = pageMeta({
   path: "/privacy",
   title: "Privacy",
   description: "What Zaproom records about visits, how calls and messages travel, and what stays on your device.",
 });
+
+/** The real retention period, so this page can't promise something the site doesn't do. */
+function retention(): string {
+  const days = retentionDays();
+  return days === 365 ? "a year" : `${days} days`;
+}
 
 export default function Privacy() {
   return (
@@ -22,13 +29,16 @@ export default function Privacy() {
         <li>your IP address and the approximate location it points to (country, region and city);</li>
         <li>your browser, operating system, device type, screen size, language and time zone;</li>
         <li>the site that sent you here and any campaign tags in the link;</li>
-        <li>the pages you open, when, and how long you stay;</li>
-        <li>the names you type, and when you create or join a room, join the global chat or meet a stranger;</li>
+        <li>
+          the pages you open, with their titles, when, and how long you stay. A room&apos;s page is recorded with its address
+          and name, link-only rooms included;
+        </li>
+        <li>the names you type, and when you create or join a room (with its name and topic), join the global chat or meet a stranger;</li>
         <li>how many messages you send. The text of your messages is never recorded.</li>
       </ul>
       <p>
         A cookie with a random id lets the log tell your visits apart. There are no advertising or tracking cookies
-        from other companies. Records are deleted after a year. To have yours removed sooner, open an issue on{" "}
+        from other companies. Records are deleted after {retention()}. To have yours removed sooner, open an issue on{" "}
         <a href="https://github.com/Shahryartariq/zaproom/issues">GitHub</a>.
       </p>
 
@@ -47,8 +57,9 @@ export default function Privacy() {
       <h2>Text chat</h2>
       <p>
         Global chat and text-room messages go to everyone in that chat and are not saved anywhere. Private messages are
-        delivered only to the person you write to. A copy of your private chats (the newest 100 messages per person) is
-        kept in your own browser so you can pick them up later. Delete it any time in Settings.
+        delivered only to the person you write to. A copy of your private chats (the newest 100 messages with each of the
+        last 50 people) is kept in your own browser so you can pick them up later. Delete it any time in Settings. People
+        you block are remembered in your browser only.
       </p>
       <p>
         To recognise your browser in the global chat, Zaproom keeps a random key in it. The server turns that key into

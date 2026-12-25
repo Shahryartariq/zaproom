@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 /**
  * Real calls against a LiveKit server (CI runs `livekit-server --dev` in Docker).
- * Run with LIVEKIT_E2E=1 and LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET set.
+ * Run with `pnpm e2e:call` and LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET set.
  */
 
 async function person(browser: Browser): Promise<Page> {
@@ -24,6 +24,16 @@ async function seesVideoFrom(page: Page, name: string) {
     .toBe(true);
 }
 
+// A new Chrome takes several seconds to start its call engine, and the server connects to
+// the database on its first request. Spend that here, so the tests time the app instead.
+test.beforeAll(async ({ browser }) => {
+  const page = await person(browser);
+  await page.addInitScript(() => localStorage.setItem("zaproom:profile", JSON.stringify({ name: "Warm-up", color: "mint" })));
+  await page.goto("/chat");
+  await expect(page.locator(".chat-app")).toBeVisible({ timeout: 45_000 });
+  await page.context().close();
+});
+
 test("two people share a room: video, audio, chat, reactions and leaving", async ({ browser, request }) => {
   const alice = await person(browser);
   const bob = await person(browser);
@@ -42,6 +52,8 @@ test("two people share a room: video, audio, chat, reactions and leaving", async
   await alice.getByRole("button", { name: "Join room" }).click();
   await expect(alice.locator(".call")).toBeVisible();
   await expect(alice.locator(".tile")).toHaveCount(1);
+  // The tile gets her name from the server, so this waits until she's really in.
+  await expect(alice.locator(".tile")).toContainText("Alice", { timeout: 15_000 });
 
   await bob.goto(roomPath);
   await expect(bob.getByText("1 person inside")).toBeVisible();

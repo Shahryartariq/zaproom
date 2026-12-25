@@ -1,5 +1,5 @@
 import { BLOCKED_MESSAGE, isBlockedRequest, logEvent } from "@/lib/visitors.server";
-import { z } from "@/lib/zod";
+import * as z from "@/lib/zod";
 import { liveKitConfig } from "@/lib/config";
 import { NOT_CONFIGURED, error, json, limited, readBody, sameOrigin } from "@/lib/http";
 import { getRoom, mintToken } from "@/lib/livekit.server";
@@ -9,9 +9,9 @@ import { ROOM_ID, roomLimit } from "@/lib/rooms";
 
 const limit = new RateLimiter(20, 60_000);
 
-const bodySchema = profileSchema.extend({ roomId: z.string().regex(ROOM_ID, "That isn't a Zaproom link.") });
+const bodySchema = z.extend(profileSchema, { roomId: z.string().check(z.regex(ROOM_ID, "That isn't a Zaproom link.")) });
 
-/** Hands out a 2-hour pass for one room. Rooms must already exist: nobody can invent one here. */
+/** Hands out a short-lived pass for one room. Rooms must already exist: nobody can invent one here. */
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return error(403, "Cross-site requests aren't allowed.");
   const blocked = limited(limit, req, "token");

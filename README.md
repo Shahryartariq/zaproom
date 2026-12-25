@@ -11,7 +11,7 @@ Video, voice and text chat in the browser. Pick a name, start a room, step into 
 ## What it does
 
 - **Rooms for up to 12 people** with video, voice, screen sharing (with tab audio), text chat and emoji reactions.
-- **Global chat, like a group chat on your phone.** Everyone online in one group, a live list of who's here, and private one-to-one messages: tap a name to start. Typing indicators, unread counts, and ticks that turn blue when your message has been seen. An emoji picker with search and recently used emoji, and messages that are only emoji show large. Your private chats are saved on your device, so they're still there after a reload.
+- **Global chat, like a group chat on your phone.** Everyone online in one group, a live list of who's here, and private one-to-one messages: tap a name to start. Typing indicators, unread counts, and ticks that turn blue when your message has been seen. An emoji picker with search and recently used emoji, and messages that are only emoji show large. Your private chats are saved on your device, so they're still there after a reload. Block someone from their chat to stop seeing their messages.
 - **Text-only rooms** for up to 50 people, with "joined" and "left" notices and private messages inside the room. No camera or microphone permission is ever asked for.
 - **Settings:** six notification sounds made in the browser (Ting, Pop, Chime, Bubble, Marimba, Knock) with preview and volume, separate switches for global chat, private messages and in-call chat, pop-up notifications when the tab is in the background, Enter-to-send, theme, and your name.
 - **A live lobby.** Public rooms show who's inside and update every few seconds, along with how many people are online and how many are waiting to meet someone.
@@ -45,7 +45,7 @@ flowchart LR
 ```
 
 - **No database.** LiveKit is the source of truth. A room's name, topic, type and visibility live in its LiveKit metadata. The lobby is built from `listRooms` and `listParticipants`, and one lookup is shared by every visitor for 4 seconds.
-- **Tokens are the only way in.** `/api/token` checks that the room exists and isn't full, then signs a 2-hour token for that one room. Voice rooms get a token that can't publish a camera. Nobody can create a room by guessing a name.
+- **Tokens are the only way in.** `/api/token` checks that the room exists and isn't full, then signs a 10-minute token for that one room (LiveKit renews it while the person stays). Voice rooms get a token that can't publish a camera. Nobody can create a room by guessing a name.
 - **Stranger matching without shared memory.** Waiting means being connected to a hidden LiveKit room whose tokens can't publish anything, so closing the tab takes you out of line. Each poll lists that room and pairs people in join order (1st with 2nd, 3rd with 4th). Every request computes the same pairs, and both people get the same room id (a hash of the two identities), so two simultaneous polls on different serverless instances agree. Each poll carries an HMAC-signed ticket, so nobody can take someone else's match.
 - **Chat and reactions** use LiveKit's data channels. Reactions are limited to six known emoji, and nothing is stored on a server.
 - **Private messages without a message server.** Text chat is a LiveKit room whose tokens can only send data packets. The SFU stamps every packet with the sender's identity from their signed token, so names can't be faked, and private messages use `destinationIdentities`, so the server only delivers them to one person. Packets are validated with zod on arrival, and senders are limited to 6 messages every 6 seconds.
@@ -58,7 +58,7 @@ flowchart LR
 - Every API route checks the request's origin, size limit and schema (zod), and rate-limits by IP.
 - Room pages are `noindex`, and their titles never include the room name. If analytics is on, `/r/<id>` is rewritten to `/r/room` before anything is sent.
 - The lobby shows names only for public rooms. Private rooms and stranger chats only add to the total number of people online.
-- The admin panel uses a signed, HttpOnly, `SameSite=Strict` session cookie (12 hours; changing the password signs everyone out) and a timing-safe password check. Sign-in allows 5 tries per 15 minutes per address, counted in the database so every server instance shares it, and pauses for everyone after 50 failures. Its actions are plain form posts checked for origin. The admin's own visits are not logged, and old records are deleted after a year.
+- The admin panel uses a signed, HttpOnly, `SameSite=Strict` session cookie (12 hours; changing the password signs everyone out) and a timing-safe password check. Sign-in allows 5 tries per 15 minutes per address, counted in the database so every server instance shares it, and pauses for everyone after 50 failures. Its actions are plain form posts checked for origin. The admin's own visits are not logged, and old records are deleted after a year (`VISITOR_RETENTION_DAYS`).
 - The admin can remove someone from a room and block them (by visitor and address) for an hour up to 30 days. Blocked visitors can't create rooms or get a pass for a room, the global chat or stranger matching.
 - Chat messages and reactions go straight between browsers, so each receiver drops anything from a sender going far faster than a person can type. A modified client can't flood the chat or the notification sound.
 - Every POST is refused when the browser says it came from another site (`Sec-Fetch-Site`), with an `Origin` check for older browsers. API and admin responses carry `X-Robots-Tag: noindex`.
@@ -105,12 +105,14 @@ Without the LiveKit variables the site still runs and says that calls are switch
 
 ```bash
 pnpm lint && pnpm typecheck
-pnpm test            # unit: validation, room ids, matching, tickets, rate limits, chat, settings, admin sessions
-TEST_DATABASE_URL=postgres://… pnpm test   # also runs the visitor-log tests against a real Postgres
+pnpm test            # unit and API routes: validation, matching, tickets, rate limits, chat, settings, admin sessions
+TEST_DATABASE_URL=postgres://… pnpm test   # also runs the database tests. They drop Zaproom's tables: use an empty database
 PW_CHROME=1 pnpm e2e # browser: lobby, forms, pre-join, themes, axe in both themes, headers, API guards (desktop + phone)
 E2E_DATABASE_URL=postgres://… PW_CHROME=1 pnpm e2e   # adds the admin panel tests
 pnpm e2e:call        # real calls: needs a LiveKit server and the env vars above
 ```
+
+The browser tests run against `pnpm build` and start their own server on port 3100; set `PORT` if something else uses it. `PW_REUSE=1` tests a server you started yourself. [AUDIT.md](AUDIT.md) lists the findings of the December 2026 audit, and the regression tests are named after them.
 
 CI runs everything on each pull request. The **calls** job starts `livekit-server --dev` in Docker, then two and three browser contexts with fake cameras and mics meet in a room. They check that video plays and audio is attached, chat goes both ways, mute and reactions show up, the lobby count updates and leaving works. A stranger match, a skip and a re-match are tested the same way. Text chat gets the same treatment: three people in the global chat, a private message that the third person never receives, typing, seen ticks, the notification sound, saved history after a reload, the one-tab rule, and a text room with join and leave notices, and the emoji picker. With Postgres alongside, it also tests moderation: the admin removes and blocks someone, they're refused when they try again, the block is lifted, and closing the room disconnects everyone. The screenshots above come from that job.
 
@@ -131,7 +133,9 @@ src/
   components/strangers stranger matching screen
   lib/                 validation, room metadata, pairing, signed tickets, rate limiting, LiveKit calls
   proxy.ts             per-request CSP nonce
-tests/unit, tests/e2e
+tests/unit             logic, and the visitor log against Postgres
+tests/integration      API routes, access rules, first start on an empty database
+tests/e2e              browser flows, and real calls (playwright.calls.config.ts)
 ```
 
 ## History

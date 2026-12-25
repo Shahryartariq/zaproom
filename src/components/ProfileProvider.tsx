@@ -2,29 +2,14 @@
 
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from "react";
 import { AVATAR_COLORS, profileSchema, type Profile } from "@/lib/profile";
+import { announce, readStored, subscribeStored, writeStored } from "@/lib/storage";
 
 const KEY = "zaproom:profile";
-const listeners = new Set<() => void>();
 
 type Stored = { name: string; color: Profile["color"] };
 
-function read(): string | null {
-  try {
-    return localStorage.getItem(KEY);
-  } catch {
-    return null;
-  }
-}
-
-function subscribe(cb: () => void) {
-  listeners.add(cb);
-  const onStorage = (e: StorageEvent) => e.key === KEY && cb();
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(cb);
-    window.removeEventListener("storage", onStorage);
-  };
-}
+const read = () => readStored(KEY);
+const subscribe = (cb: () => void) => subscribeStored(KEY, cb);
 
 function parse(raw: string | null): Stored | null {
   if (!raw) return null;
@@ -61,12 +46,8 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const profile = useMemo(() => (ready ? parse(raw) : null), [raw, ready]);
 
   const save = useCallback((p: Stored) => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(p));
-    } catch {
-      // Private mode: the name lasts for this page only.
-    }
-    listeners.forEach((l) => l());
+    writeStored(KEY, JSON.stringify(p));
+    announce(KEY);
   }, []);
 
   // A different starting colour per visit, picked once storage is readable (never during SSR).

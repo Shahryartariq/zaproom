@@ -6,6 +6,7 @@ import { Logo } from "@/components/Icon";
 import { NavLinks } from "@/components/NavLinks";
 import { ProfileProvider } from "@/components/ProfileProvider";
 import { SettingsButton } from "@/components/settings/SettingsButton";
+import { ThemeSync } from "@/components/ThemeSync";
 import { Tracker } from "@/components/Tracker";
 import { gaId, siteUrl, siteVerification } from "@/lib/config";
 import { HOME_DESCRIPTION, HOME_TITLE, SITE_NAME } from "@/lib/seo";
@@ -22,8 +23,8 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: HOME_TITLE, template: `%s | ${SITE_NAME}` },
     description,
     applicationName: "Zaproom",
-    alternates: { canonical: "/" },
-    openGraph: { type: "website", siteName: SITE_NAME, title: HOME_TITLE, description, url: "/", locale: "en_US" },
+    // No canonical or og:url here: every page below would inherit it and claim to be the home page.
+    openGraph: { type: "website", siteName: SITE_NAME, title: HOME_TITLE, description, locale: "en_US" },
     twitter: { card: "summary_large_image", title: HOME_TITLE, description },
     robots: { index: true, follow: true },
     ...(verification ? { verification: { google: verification } } : {}),
@@ -67,6 +68,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Link href="/privacy">Privacy</Link>
           </footer>
         </ProfileProvider>
+        <ThemeSync />
         <Tracker />
         {ga ? <Analytics id={ga} nonce={nonce} /> : null}
       </body>

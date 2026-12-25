@@ -174,6 +174,8 @@ export async function prune(sql: Sql, days = retentionDays()): Promise<void> {
   await sql`delete from zr_page_views where at < ${cutoff}`;
   await sql`delete from zr_events where at < ${cutoff}`;
   await sql`delete from zr_visitors where last_seen < ${cutoff}`;
+  // Blocks hold an address too. They go once they've been over for that long.
+  await sql`delete from zr_blocks where until < ${cutoff}`;
 }
 
 export const BLOCK_HOURS = [1, 24, 24 * 7, 24 * 30] as const;

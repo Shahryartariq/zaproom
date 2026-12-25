@@ -1,4 +1,4 @@
-import { z } from "@/lib/zod";
+import * as z from "@/lib/zod";
 import type { AvatarColorId } from "./profile";
 
 export const QUEUE_ROOM = "zaproom-strangers-queue";
@@ -39,7 +39,7 @@ export function isRoomId(value: unknown): value is string {
 export const roomMetaSchema = z.object({
   v: z.literal(1),
   title: z.string(),
-  topic: z.string().default(""),
+  topic: z._default(z.string(), ""),
   visibility: z.enum(["public", "private", "stranger"]),
   kind: z.enum(["video", "voice", "text"]),
   createdAt: z.number(),

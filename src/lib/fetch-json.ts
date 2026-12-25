@@ -19,6 +19,14 @@ export function failure(res: Response, data: { error?: string }, fallback: strin
   return fallback;
 }
 
+/**
+ * True when asking again can't help: the server refused, rather than being busy or
+ * unreachable. 503 is final too: it means calls are switched off for the site.
+ */
+export function isFinal(status: number): boolean {
+  return status === 503 || (status >= 400 && status < 500 && status !== 408 && status !== 429);
+}
+
 export const OFFLINE = "Couldn't reach Zaproom. Check your connection and try again.";
 
 /** POST a JSON body and read a JSON answer. Network errors become a friendly message. */

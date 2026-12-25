@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DatabaseDown } from "@/components/admin/DatabaseDown";
 import { when } from "@/components/admin/format";
 import { visitorDetail } from "@/lib/admin.server";
-import { db } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { EVENT_LABELS, duration, flag, isUuid } from "@/lib/visitors";
 import { blockedUntil } from "@/lib/visitors.server";
 
@@ -18,10 +19,18 @@ const ERRORS: Record<string, string> = { input: "That didn't work. Try again.", 
 export default async function AdminVisitor({ params, searchParams }: PageProps<"/admin/visitors/[id]">) {
   const { id } = await params;
   const query = await searchParams;
-  const sql = await db();
-  if (!sql || !isUuid(id)) notFound();
-  const [found, blocked] = await Promise.all([visitorDetail(sql, id), blockedUntil(sql, id, null)]);
-  if (!found) notFound();
+  if (!isUuid(id)) notFound();
+  const result = await withDb((sql) => Promise.all([visitorDetail(sql, id), blockedUntil(sql, id, null)]));
+  if (result.state === "down") {
+    return (
+      <div className="admin-page">
+        <h1>Visitor</h1>
+        <DatabaseDown />
+      </div>
+    );
+  }
+  if (result.state === "off" || !result.data[0]) notFound();
+  const [found, blocked] = result.data;
   const done = typeof query.done === "string" ? DONE[query.done] : undefined;
   const error = typeof query.error === "string" ? ERRORS[query.error] : undefined;
   const { visitor: v, timeline } = found;

@@ -35,7 +35,14 @@ export function ControlBar({ voice, panel, onPanel, unread, onReact, onLeave, le
   useEffect(() => {
     if (!picker) return;
     const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !pickerRef.current?.contains(e.target as Node)) setPicker(false);
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== "Escape") return;
+        // Keep the keyboard where it was instead of dropping it to the top of the page.
+        if (pickerRef.current?.contains(document.activeElement)) pickerRef.current.querySelector("button")?.focus();
+        setPicker(false);
+      } else if (!pickerRef.current?.contains(e.target as Node)) {
+        setPicker(false);
+      }
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", close);
@@ -102,6 +109,7 @@ export function ControlBar({ voice, panel, onPanel, unread, onReact, onLeave, le
                 onClick={() => {
                   onReact(r.emoji);
                   setPicker(false);
+                  pickerRef.current?.querySelector("button")?.focus();
                 }}
               >
                 {r.emoji}

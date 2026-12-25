@@ -134,6 +134,20 @@ textarea {
   box-shadow: var(--ring);
   border-radius: var(--radius-s);
 }
+/* High-contrast modes remove shadows, so draw the ring as an outline there. */
+@media (forced-colors: active) {
+  :focus-visible,
+  input:focus-visible + label {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+button,
+label,
+a {
+  /* No double-tap zoom delay on controls. */
+  touch-action: manipulation;
+}
 
 .sr-only {
   position: absolute;
@@ -939,9 +953,11 @@ body:has(.call) .site-footer {
   --cols: 1;
   display: grid;
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
+  /* Tiles share the height, down to 120px each; past that the grid scrolls. */
+  grid-auto-rows: minmax(120px, 1fr);
   gap: 10px;
   min-height: 0;
+  overflow-y: auto;
 }
 .grid[data-count="2"] { --cols: 2; }
 .grid[data-count="3"],
@@ -969,11 +985,18 @@ body:has(.call) .site-footer {
 .stage.has-screen {
   grid-template-rows: minmax(0, 1fr) 140px;
 }
+.screens {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+}
 .stage.has-screen .grid {
   grid-auto-flow: column;
   grid-template-columns: none;
   grid-auto-columns: 200px;
-  overflow-x: auto;
+  overflow: auto hidden;
 }
 
 .tile {
@@ -1073,6 +1096,10 @@ body:has(.call) .site-footer {
   padding: 8px;
   border-bottom: 1px solid var(--line);
   align-items: center;
+}
+.tabs [role="tablist"] {
+  display: flex;
+  gap: 4px;
 }
 .tabs [role="tab"] {
   border: 0;
@@ -1341,15 +1368,23 @@ body:has(.call) .site-footer {
   100% { transform: translateY(-60vh); opacity: 0; }
 }
 
+.toast-stack,
+.toasts {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
 .toast-stack {
   position: fixed;
   left: 50%;
   translate: -50% 0;
   bottom: 96px;
-  display: grid;
-  gap: 8px;
   z-index: 20;
+  /* Notices let clicks through to the call; the button in here takes them. */
   pointer-events: none;
+}
+.toast-stack .btn {
+  pointer-events: auto;
 }
 .toast {
   background: var(--ink);

@@ -1,22 +1,26 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { DatabaseDown } from "@/components/admin/DatabaseDown";
 import { ago, num, when } from "@/components/admin/format";
 import { PAGE_SIZE, listVisitors } from "@/lib/admin.server";
-import { db } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { duration, flag } from "@/lib/visitors";
 
 export const metadata: Metadata = { title: "Visitors" };
 
 const DONE: Record<string, string> = { deleted: "Visitor deleted, with all their page views and activity." };
-const ERRORS: Record<string, string> = { input: "That visitor couldn't be found." };
+const ERRORS: Record<string, string> = {
+  input: "That visitor couldn't be found.",
+  database: "The visitor log's database can't be reached, so nothing was changed. Try again in a moment.",
+};
 
 export default async function AdminVisitors({ searchParams }: PageProps<"/admin/visitors">) {
   const params = await searchParams;
   const q = typeof params.q === "string" ? params.q : "";
   const bots = params.bots === "1";
   const page = Math.max(1, Number(params.page) || 1);
-  const sql = await db();
-  const { rows, total } = sql ? await listVisitors(sql, { q, bots, page }) : { rows: [], total: 0 };
+  const found = await withDb((sql) => listVisitors(sql, { q, bots, page }));
+  const { rows, total } = found.state === "ok" ? found.data : { rows: [], total: 0 };
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const link = (p: number) => `/admin/visitors?${new URLSearchParams({ ...(q ? { q } : {}), ...(bots ? { bots: "1" } : {}), page: String(p) })}`;
   const done = typeof params.done === "string" ? DONE[params.done] : undefined;
@@ -41,6 +45,8 @@ export default async function AdminVisitors({ searchParams }: PageProps<"/admin/
       </header>
       {done ? <p className="admin-note" role="status">{done}</p> : null}
       {error ? <p className="form-error" role="alert">{error}</p> : null}
+
+      {found.state === "down" ? <DatabaseDown /> : null}
 
       <p className="admin-muted">
         {num(total)} visitor{total === 1 ? "" : "s"}

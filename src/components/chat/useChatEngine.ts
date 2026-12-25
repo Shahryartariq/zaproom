@@ -2,7 +2,10 @@
 
 import { useParticipants, useRoomContext } from "@livekit/components-react";
 import { countMessage } from "@/lib/activity";
-import { MESSAGE_LIMIT, SenderLimit } from "@/lib/chat/flood";
+import { parseBlocked, readBlocked, setBlocked, subscribeBlocked } from "@/lib/chat/blocked";
+import { EarlyPackets } from "@/lib/chat/early";
+import { MESSAGE_LIMIT, SEND_LIMIT, SIGNAL_LIMIT, SenderLimit, TOO_FAST } from "@/lib/chat/flood";
+import { loadSaved, onChatsCleared, saveChats } from "@/lib/chat/saved";
 import { RoomEvent, type Participant, type RemoteParticipant } from "livekit-client";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { CHAT_TOPIC, TYPING_TOPIC, decodePacket, encodePacket, newMessageId, prepareText } from "@/lib/chat/protocol";
@@ -10,13 +13,11 @@ import {
   GROUP,
   chatReducer,
   dmKey,
-  emptyState,
-  forStorage,
   isDm,
   lastIncomingId,
   peerOf,
+  sameDms,
   type ChatMessage,
-  type ChatState,
   type Person,
 } from "@/lib/chat/state";
 import { notify } from "../settings/notify";
@@ -30,8 +31,7 @@ type Options = {
 };
 
 const TYPING_MS = 4000;
-const SEND_WINDOW_MS = 6000;
-const SEND_LIMIT = 6;
+const SAVE_EVERY_MS = 400;
 
 const visibleStore = {
   subscribe(cb: () => void) {
@@ -47,21 +47,23 @@ const visibleStore = {
   get: () => document.visibilityState === "visible",
 };
 
+/** Phones show either the list or the conversation (the same width as in globals.css). */
+const narrowStore = {
+  query: "(max-width: 760px)",
+  subscribe(cb: () => void) {
+    const media = matchMedia(narrowStore.query);
+    media.addEventListener("change", cb);
+    return () => media.removeEventListener("change", cb);
+  },
+  get: () => matchMedia(narrowStore.query).matches,
+};
+
+/** How many messages from people not announced yet are held, and for how long. */
+const EARLY_MAX = 50;
+const EARLY_MS = 20_000;
+
 export function toPerson(p: Participant): Person {
   return { identity: p.identity, name: p.name || "Guest", color: p.attributes?.color ?? "lilac" };
-}
-
-function loadSaved(storageKey: string | undefined, me: string): ChatState {
-  if (!storageKey) return emptyState();
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return emptyState();
-    const saved = JSON.parse(raw) as { identity?: string; state?: ChatState };
-    if (saved.identity !== me || !saved.state?.convos) return emptyState();
-    return { ...saved.state, active: GROUP };
-  } catch {
-    return emptyState();
-  }
 }
 
 export function useChatEngine({ storageKey, groupName, announceJoins }: Options) {
@@ -69,15 +71,22 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
   const me = room.localParticipant.identity;
   const [state, dispatch] = useReducer(chatReducer, undefined, () => loadSaved(storageKey, me));
   const participants = useParticipants();
-  const visible = useSyncExternalStore(visibleStore.subscribe, visibleStore.get, () => true);
+  const tabVisible = useSyncExternalStore(visibleStore.subscribe, visibleStore.get, () => true);
+  const narrow = useSyncExternalStore(narrowStore.subscribe, narrowStore.get, () => false);
+  // On phones the list and the conversation take turns filling the screen. While the list
+  // is up, the open conversation isn't being read.
+  const [listOpen, setListOpen] = useState(true);
+  const visible = tabVisible && !(narrow && listOpen);
+  const blockedRaw = useSyncExternalStore(subscribeBlocked, readBlocked, () => null);
+  const blocked = useMemo(() => new Set(parseBlocked(blockedRaw)), [blockedRaw]);
   const [typing, setTyping] = useState<Record<string, Record<string, number>>>({});
   const [error, setError] = useState<string | null>(null);
 
   // Handlers registered once read the latest view through refs (updated after render).
-  const view = useRef({ active: state.active, visible, groupName });
+  const view = useRef({ active: state.active, visible, groupName, blocked });
   useEffect(() => {
-    view.current = { active: state.active, visible, groupName };
-  }, [state.active, visible, groupName]);
+    view.current = { active: state.active, visible, groupName, blocked };
+  }, [state.active, visible, groupName, blocked]);
 
   const online = useMemo(
     () =>
@@ -92,8 +101,22 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
   // Incoming packets.
   useEffect(() => {
     const flood = new SenderLimit(MESSAGE_LIMIT.max, MESSAGE_LIMIT.windowMs);
-    const onData = (payload: Uint8Array, from?: RemoteParticipant, _kind?: unknown, topic?: string) => {
-      if (!from) return;
+    const signals = new SenderLimit(SIGNAL_LIMIT.max, SIGNAL_LIMIT.windowMs);
+    const early = new EarlyPackets<{ payload: Uint8Array; topic?: string }>(EARLY_MAX, EARLY_MS);
+    const onData = (
+      payload: Uint8Array,
+      from?: RemoteParticipant,
+      _kind?: unknown,
+      topic?: string,
+      _encryption?: unknown,
+      identity?: string,
+    ) => {
+      if (!from) {
+        // The server sets the identity, so it can be trusted before we've met its owner.
+        if (identity && topic === CHAT_TOPIC) early.hold(identity, { payload, topic });
+        return;
+      }
+      if (view.current.blocked.has(from.identity)) return;
       const packet = decodePacket(payload);
       if (!packet) return;
 
@@ -101,6 +124,7 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
       const self = room.localParticipant.identity;
       if (topic === TYPING_TOPIC && packet.t === "typing") {
         if (packet.to && packet.to !== self) return;
+        if (!signals.allow(from.identity)) return;
         const key = packet.to ? dmKey(from.identity) : GROUP;
         setTyping((t) => ({ ...t, [key]: { ...t[key], [from.identity]: Date.now() + TYPING_MS } }));
         return;
@@ -137,12 +161,16 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
           tag: key,
         });
       } else if (packet.t === "seen") {
+        if (!signals.allow(from.identity)) return;
         dispatch({ type: "seen", key: dmKey(from.identity), upTo: packet.upTo });
       }
     };
-    room.on(RoomEvent.DataReceived, onData);
+    // After the other listeners, so "Sara joined" comes before what Sara said.
+    const met = (p: RemoteParticipant) =>
+      queueMicrotask(() => early.take(p.identity).forEach(({ payload, topic }) => onData(payload, p, undefined, topic)));
+    room.on(RoomEvent.DataReceived, onData).on(RoomEvent.ParticipantConnected, met);
     return () => {
-      room.off(RoomEvent.DataReceived, onData);
+      room.off(RoomEvent.DataReceived, onData).off(RoomEvent.ParticipantConnected, met);
     };
   }, [room]);
 
@@ -203,7 +231,7 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
   useEffect(() => {
     if (!visible || !isDm(state.active) || !newestIncoming) return;
     const peer = peerOf(state.active);
-    if (lastSeenSent.current[peer] === newestIncoming || !onlineIds.has(peer)) return;
+    if (lastSeenSent.current[peer] === newestIncoming || !onlineIds.has(peer) || blocked.has(peer)) return;
     lastSeenSent.current[peer] = newestIncoming;
     void room.localParticipant
       .publishData(encodePacket({ t: "seen", upTo: newestIncoming }), {
@@ -212,22 +240,39 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
         destinationIdentities: [peer],
       })
       .catch(() => {});
-  }, [visible, state.active, newestIncoming, onlineIds, room]);
+  }, [visible, state.active, newestIncoming, onlineIds, blocked, room]);
 
-  // Keep direct messages on this device (the global chat isn't saved).
+  // Keep direct messages on this device (the global chat isn't saved). Written at most every
+  // 400 ms, only when a direct message changed, and at once when the page is closed.
+  const latest = useRef(state);
+  const written = useRef(state);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const save = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = undefined;
+    if (!storageKey || !me || sameDms(written.current, latest.current)) return;
+    written.current = latest.current;
+    saveChats(storageKey, me, latest.current);
+  }, [storageKey, me]);
+  useEffect(() => {
+    latest.current = state;
+    if (storageKey && !saveTimer.current && !sameDms(written.current, state)) saveTimer.current = setTimeout(save, SAVE_EVERY_MS);
+  }, [state, storageKey, save]);
+  useEffect(() => {
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.removeEventListener("pagehide", save);
+      save();
+    };
+  }, [save]);
+
+  // "Delete saved chats" in Settings, or in another tab.
   useEffect(() => {
     if (!storageKey) return;
-    const timer = setTimeout(() => {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify({ identity: me, state: forStorage(state) }));
-      } catch {
-        // Storage full or blocked: history lasts for this visit only.
-      }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [state, storageKey, me]);
+    return onChatsCleared(storageKey, () => dispatch({ type: "clear" }));
+  }, [storageKey]);
 
-  const sentAt = useRef<number[]>([]);
+  const [sending] = useState(() => new SenderLimit(SEND_LIMIT.max, SEND_LIMIT.windowMs));
   const send = useCallback(
     async (raw: string): Promise<boolean> => {
       const prepared = prepareText(raw);
@@ -236,15 +281,14 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
         return false;
       }
       const now = Date.now();
-      sentAt.current = sentAt.current.filter((t) => t > now - SEND_WINDOW_MS);
-      if (sentAt.current.length >= SEND_LIMIT) {
-        setError("You're sending messages very fast. Wait a few seconds.");
-        return false;
-      }
       const key = state.active;
       const to = isDm(key) ? peerOf(key) : undefined;
       if (to && !onlineIds.has(to)) {
         setError("They're offline, so this message can't be delivered.");
+        return false;
+      }
+      if (!sending.allow("me", now)) {
+        setError(TOO_FAST);
         return false;
       }
       const id = newMessageId();
@@ -258,7 +302,6 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
         setError("Message didn't send. Check your connection and try again.");
         return false;
       }
-      sentAt.current.push(now);
       countMessage();
       const meP = toPerson(room.localParticipant);
       dispatch({
@@ -270,7 +313,7 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
       setError(null);
       return true;
     },
-    [room, me, state.active, onlineIds],
+    [room, me, state.active, onlineIds, sending],
   );
 
   // Per conversation, so typing in the group doesn't silence a private chat right after.
@@ -302,17 +345,6 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
     [online, state.convos],
   );
 
-  const clearHistory = useCallback(() => {
-    dispatch({ type: "clear" });
-    if (storageKey) {
-      try {
-        localStorage.removeItem(storageKey);
-      } catch {
-        // Nothing saved.
-      }
-    }
-  }, [storageKey]);
-
   const typingNames = useCallback(
     (key: string): string[] => {
       const who = typing[key];
@@ -324,7 +356,22 @@ export function useChatEngine({ storageKey, groupName, announceJoins }: Options)
     [typing, online],
   );
 
-  return { me, state, online, onlineIds, send, sendTyping, open, typingNames, error, setError, clearHistory };
+  return {
+    me,
+    state,
+    online,
+    onlineIds,
+    blocked,
+    setBlocked,
+    listOpen,
+    setListOpen,
+    send,
+    sendTyping,
+    open,
+    typingNames,
+    error,
+    setError,
+  };
 }
 
 export type ChatEngine = ReturnType<typeof useChatEngine>;

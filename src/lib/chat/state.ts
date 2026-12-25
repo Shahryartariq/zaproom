@@ -9,6 +9,9 @@ export const isDm = (key: string) => key.startsWith("dm:");
 export const peerOf = (key: string) => key.slice(3);
 
 const KEEP = 300;
+/** Saved on the device: this many conversations, and this many messages in each. */
+const SAVED_CONVOS = 50;
+const SAVED_MESSAGES = 100;
 
 export type Person = { identity: string; name: string; color: string };
 
@@ -45,7 +48,6 @@ export type ChatAction =
   | { type: "open"; key: string; peer?: Person }
   | { type: "seen"; key: string; upTo: string }
   | { type: "read"; key: string }
-  | { type: "load"; state: ChatState }
   | { type: "clear" };
 
 export function emptyState(): ChatState {
@@ -90,10 +92,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const messages = c.messages.map((m, i) => (m.mine && i <= idx && !m.seen ? { ...m, seen: true } : m));
       return { ...state, convos: { ...state.convos, [action.key]: { ...c, messages } } };
     }
-    case "load":
-      return action.state;
-    case "clear":
-      return emptyState();
+    case "clear": {
+      // Private chats go; the group stays as it is on screen (it was never saved).
+      const group = state.convos[GROUP] ?? emptyState().convos[GROUP]!;
+      return { active: GROUP, convos: { [GROUP]: group } };
+    }
   }
 }
 
@@ -118,11 +121,17 @@ export function lastIncomingId(c: Conversation | undefined): string | null {
   return null;
 }
 
+/** True when the direct messages are the same in both, so there's nothing new to save. */
+export function sameDms(a: ChatState, b: ChatState): boolean {
+  if (a.convos === b.convos) return true;
+  const keys = new Set([...Object.keys(a.convos), ...Object.keys(b.convos)].filter(isDm));
+  for (const key of keys) if (a.convos[key] !== b.convos[key]) return false;
+  return true;
+}
+
 /** Only direct messages are kept on the device, and only the newest of each. */
 export function forStorage(state: ChatState): ChatState {
   const convos: Record<string, Conversation> = {};
-  for (const [key, c] of Object.entries(state.convos)) {
-    if (isDm(key) && c.messages.length) convos[key] = { ...c, messages: c.messages.slice(-100) };
-  }
+  for (const c of dmList(state).slice(0, SAVED_CONVOS)) convos[c.key] = { ...c, messages: c.messages.slice(-SAVED_MESSAGES) };
   return { active: GROUP, convos: { ...emptyState().convos, ...convos } };
 }

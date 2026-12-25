@@ -17,8 +17,10 @@ import { notify } from "../settings/notify";
 import { ControlBar } from "./ControlBar";
 import { CopyInvite } from "./CopyInvite";
 import { Reactions, useReactions } from "./Reactions";
+import { LEFT_AFTER_MS, everyoneLeft } from "@/lib/alone";
 import { limitBySender } from "@/lib/chat/flood";
 import { CALL_CONNECT_FAILED } from "@/lib/fetch-json";
+import { deviceProblem, isDeviceError } from "@/lib/media";
 import { SidePanel, type PanelTab } from "./SidePanel";
 import { Tile } from "./Tile";
 import type { Connection, MediaChoices, RoomInfo } from "./types";
@@ -83,6 +85,8 @@ export function Call({ info, conn, media, onLeave, topExtra, onAlone, noShowMs }
       }}
       onError={(e) => {
         if (/client initiated/i.test(e.message)) return;
+        // A blocked or missing microphone or camera has its own notice; the call goes on without it.
+        if (isDeviceError(e)) return;
         console.error("[call]", e);
         // The call never connected: explain instead of showing "Connecting…" forever.
         if (!connected.current) end(CALL_CONNECT_FAILED);
@@ -137,10 +141,13 @@ function CallInner({
   const reactions = useReactions();
   const rawChat = useChat();
   // Drop messages from anyone sending far faster than a person can type.
-  const shown = useMemo(() => limitBySender(rawChat.chatMessages), [rawChat.chatMessages]);
+  const me = room.localParticipant.identity;
+  const shown = useMemo(() => limitBySender(rawChat.chatMessages, me), [rawChat.chatMessages, me]);
   const chat = useMemo(() => ({ ...rawChat, chatMessages: shown }), [rawChat, shown]);
-  const unread = useUnread(chat.chatMessages, panel === "chat", room.localParticipant.identity);
-  useChatSound(chat.chatMessages, panel === "chat", room.localParticipant.identity, info.title);
+  // Kept here so a half-written message survives closing the panel.
+  const [draft, setDraft] = useState("");
+  const unread = useUnread(chat.chatMessages, panel === "chat", me);
+  useChatSound(chat.chatMessages, panel === "chat", me, info.title);
 
   const tracks = useTracks(
     [
@@ -154,17 +161,24 @@ function CallInner({
 
   // Strangers: when your match leaves, the call is over.
   const hadCompany = useRef(false);
+  const alone = useRef(onAlone);
+  useEffect(() => {
+    alone.current = onAlone;
+  });
   useEffect(() => {
     if (participants.length > 1) hadCompany.current = true;
-    if (hadCompany.current && participants.length === 1) onAlone?.("left");
-  }, [participants.length, onAlone]);
+    const connected = state === ConnectionState.Connected;
+    if (!everyoneLeft({ hadCompany: hadCompany.current, people: participants.length, connected })) return;
+    const timer = setTimeout(() => alone.current?.("left"), LEFT_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [participants.length, state]);
   useEffect(() => {
-    if (!noShowMs || !onAlone) return;
+    if (!noShowMs) return;
     const timer = setTimeout(() => {
-      if (!hadCompany.current) onAlone("no-show");
+      if (!hadCompany.current) alone.current?.("no-show");
     }, noShowMs);
     return () => clearTimeout(timer);
-  }, [noShowMs, onAlone]);
+  }, [noShowMs]);
 
   function leave() {
     markLeaving();
@@ -197,7 +211,13 @@ function CallInner({
 
       <div className={panel ? "call-body with-panel" : "call-body"}>
         <section className={screens.length ? "stage has-screen" : "stage"} aria-label="People in the call">
-          {screens[0] ? <Tile trackRef={screens[0]} screen /> : null}
+          {screens.length ? (
+            <div className="screens">
+              {screens.map((t) => (
+                <Tile key={`${t.participant.identity}-screen`} trackRef={t} screen />
+              ))}
+            </div>
+          ) : null}
           <div className="grid" data-count={Math.min(cameras.length, 6)} data-many={cameras.length > 6 || undefined}>
             {cameras.map((t) => (
               <Tile key={`${t.participant.identity}-cam`} trackRef={t} />
@@ -210,7 +230,7 @@ function CallInner({
           ) : null}
           <Reactions items={reactions.items} />
         </section>
-        {panel ? <SidePanel tab={panel} onTab={setPanel} onClose={() => setPanel(null)} chat={chat} /> : null}
+        {panel ? <SidePanel tab={panel} onTab={setPanel} onClose={() => setPanel(null)} chat={chat} draft={draft} onDraft={setDraft} /> : null}
       </div>
 
       <ControlBar
@@ -223,40 +243,22 @@ function CallInner({
         leaveLabel={stranger ? "End" : "Leave"}
       />
 
-      {!canPlayAudio ? (
-        <div className="toast-stack">
-          <button className="btn primary" onClick={() => void startAudio()}>
-            Tap to hear the room
-          </button>
-        </div>
-      ) : (
-        <div className="toast-stack" aria-live="polite">
+      <div className="toast-stack">
+        <div className="toasts" aria-live="polite">
           {toasts.map((t) => (
             <div key={t.id} className="toast">
               {t.text}
             </div>
           ))}
         </div>
-      )}
+        {!canPlayAudio ? (
+          <button className="btn primary" onClick={() => void startAudio()}>
+            Tap to hear the room
+          </button>
+        ) : null}
+      </div>
     </>
   );
-}
-
-/** What to say when the camera or microphone can't start during a call. */
-export function deviceProblem(error: Error | undefined): string {
-  switch (error?.name) {
-    case "NotAllowedError":
-    case "SecurityError":
-      return "Your camera or microphone is blocked. Allow it in your browser's site settings.";
-    case "NotReadableError":
-    case "AbortError":
-      return "Your camera or microphone is busy in another app.";
-    case "NotFoundError":
-    case "OverconstrainedError":
-      return "No camera or microphone was found.";
-    default:
-      return "Your camera or microphone couldn't start.";
-  }
 }
 
 /** Join and leave notices, plus camera and microphone problems. */
